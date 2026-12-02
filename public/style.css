@@ -130,3 +130,5 @@ body.voucher main,body.auth main{position:relative;z-index:1}
   .topbar{grid-template-columns:1fr auto;row-gap:.6rem}
   .topbar nav{grid-column:1 / -1;grid-row:2;justify-self:center;gap:1.2rem}
 }
+/* bold admin menu */
+.topbar nav a{font-weight:700}
