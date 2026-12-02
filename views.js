@@ -65,7 +65,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   appBox(publicUrl) {
     return `<div class="v-app">
   <div class="v-qr">
-    <img src="/qr.svg" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
+    <img src="/qr.svg?v=logo1" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
     <p>Scan to open this page on another phone</p>
     <a href="/qr.svg?download=1" download="${esc(BRAND.toLowerCase().replace(/\s+/g, '-'))}-qr.svg">Download QR code</a>
   </div>
