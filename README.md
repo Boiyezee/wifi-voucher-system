@@ -1,0 +1,66 @@
+# WiFi Voucher System
+
+A standalone hotspot voucher system. Customers enter a code on a captive-portal page to get online. Admins create plans, generate and print voucher batches, and track sales.
+
+**No npm packages needed.** It runs on Node.js 22.5 or newer and uses the built-in SQLite.
+
+## Features
+- **Captive portal** (`/`): a mobile-friendly code entry page with a price list, a live countdown after connecting, and a "check my time" page (`/status`)
+- **Vouchers**: 8-character codes like `PT6T-V25V`, with no look-alike characters (0/O, 1/I). The clock starts on first use. Each voucher is locked to one device (by MAC, or by IP if no MAC is given). The same device can reconnect until the time runs out.
+- **Admin** (`/admin`): a dashboard with today's revenue and total revenue, active and unused counts, and a 14-day revenue chart
+- **Plans**: any duration (minutes to months), a price, and an optional data cap. You can hide plans.
+- **Batches**: generate up to 500 vouchers at once and print them as cut-out tickets on A4 (4 per row)
+- **Voucher list**: search by code or MAC, filter by status, disable or restore a voucher, reset its device (when a customer changes phone), and export to CSV
+- **Security**: signed admin session cookies, a limit of 10 failed code attempts per 10 minutes per IP, and a login limit
+- **Router API** for integrations (see below)
+
+## Run locally
+```bash
+ADMIN_PASSWORD=yourpassword node server.js
+# portal: http://localhost:3000   admin: http://localhost:3000/admin
+```
+
+## Settings (environment variables)
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADMIN_PASSWORD` | `admin123` | Admin login. **Change this.** |
+| `SESSION_SECRET` | random | Set this so admin logins survive restarts |
+| `BRAND_NAME` | `SkyNet WiFi` | Name shown on the portal and tickets |
+| `CURRENCY` | `KES` | Currency label |
+| `PORTAL_URL` | `wifi.login` | Address printed on tickets |
+| `API_KEY` | (off) | Turns on the router API |
+| `DB_PATH` | `./data/vouchers.db` | Location of the SQLite file |
+| `PORT` | `3000` | |
+
+## Deploy on Render
+1. Push this folder to a GitHub repo.
+2. In Render, choose New → Web Service. Set the build command to `true` and the start command to `npm start`.
+3. Set `ADMIN_PASSWORD`, `SESSION_SECRET` and `NODE_ENV=production`.
+4. **Persistent data:** Render's free instances wipe local files on every deploy or restart. To keep vouchers, add a Render Disk (paid) mounted at `/var/data` and set `DB_PATH=/var/data/vouchers.db`. You can also run it on a small VPS or on a PC at the hotspot site.
+
+## Connecting it to your router
+This app decides **who is allowed online**. Your router (or hotspot controller) is what actually opens or blocks internet access. There are two ways to connect them:
+
+**A. MikroTik hotspot (simplest)**
+1. Admin → Batches → open `/admin/batches/<id>/mikrotik.rsc` to download the batch as a script. Import it on the router. Each code becomes a hotspot user, with the code as both username and password.
+2. In the hotspot `login.html`, redirect users to this portal and pass `mac`, `ip`, `dst` and `link-login-only`. After the code is accepted, the portal logs the device in to the router automatically.
+3. Add this server to the hotspot **walled garden** so users can reach it before they log in.
+
+Note: MikroTik's `limit-uptime` counts connected time. This app counts time from first use. The app's portal blocks expired codes, but people who log in directly at the router are governed by the router's limit.
+
+**B. Any controller with an external portal or API (OpenNDS, Omada, UniFi, pfSense, custom)**
+
+Call the API with the `X-API-Key` header:
+```
+POST /api/redeem        {"code":"PT6T-V25V","mac":"AA:BB:..","ip":"10.0.0.5"}
+  → {"ok":true,"remaining_seconds":3599,"expires_at":"...","data_limit_mb":null}
+GET  /api/vouchers/PT6T-V25V
+  → {"ok":true,"status":"active","remaining_seconds":...}
+```
+Grant the device access for `remaining_seconds`.
+
+## Files
+- `server.js`: routes, authentication and the API
+- `db.js`: database schema and voucher logic
+- `views.js`: HTML pages
+- `public/style.css`: styles

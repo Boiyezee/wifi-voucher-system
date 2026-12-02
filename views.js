@@ -1,0 +1,211 @@
+// HTML templates (server-rendered, no framework)
+const BRAND = process.env.BRAND_NAME || 'SkyNet WiFi';
+const CURRENCY = process.env.CURRENCY || 'KES';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
+  : m % 10080 === 0 ? `${m / 10080} week${m > 10080 ? 's' : ''}`
+  : m % 1440 === 0 ? `${m / 1440} day${m > 1440 ? 's' : ''}`
+  : m % 60 === 0 ? `${m / 60} hour${m > 60 ? 's' : ''}` : `${m} min`;
+const fmtDate = iso => iso ? new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const fmtRemaining = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+
+function layout(title, body, { admin = false, flash } = {}) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} · ${esc(BRAND)}</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body class="${admin ? 'admin' : 'portal'}">
+${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
+<nav><a href="/admin">Dashboard</a><a href="/admin/vouchers">Vouchers</a><a href="/admin/batches">Batches</a><a href="/admin/plans">Plans</a>
+<form method="post" action="/admin/logout"><button class="link">Log out</button></form></nav></header>` : ''}
+<main class="${admin ? 'wrap' : 'center'}">
+${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
+${body}
+</main></body></html>`;
+}
+
+const badge = s => `<span class="badge ${s}">${s}</span>`;
+
+const views = {
+  esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY,
+
+  portal({ error, plans, params }) {
+    const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-orig']
+      .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
+    return layout('Connect', `
+<div class="card portal-card">
+  <div class="wifi-icon">📶</div>
+  <h1>${esc(BRAND)}</h1>
+  <p class="muted">Enter your voucher code to get online.</p>
+  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+  <form method="post" action="/redeem" autocomplete="off">
+    ${hidden}
+    <input class="code-input" name="code" placeholder="XXXX-XXXX" maxlength="9" required autofocus
+      value="${esc(params.code || '')}" oninput="let v=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'');this.value=v.length>4?v.slice(0,4)+'-'+v.slice(4,8):v">
+    <button class="btn primary big">Connect</button>
+  </form>
+  <a class="small" href="/status">Check my remaining time</a>
+</div>
+${plans.length ? `<div class="card prices"><h3>Prices</h3><ul>${plans.map(p =>
+  `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
+  <p class="small muted">Buy a voucher from our attendant.</p></div>` : ''}`);
+  },
+
+  connected({ voucher, firstUse, dst, routerLogin }) {
+    return layout('Connected', `
+<div class="card portal-card">
+  <div class="wifi-icon ok">✓</div>
+  <h1>You're connected</h1>
+  <p class="muted">${firstUse ? 'Your voucher is now active on this device.' : 'Welcome back.'}</p>
+  <div class="timer" data-remaining="${voucher.remaining_seconds}">${fmtRemaining(voucher.remaining_seconds)}</div>
+  <p class="muted">remaining on <b>${esc(voucher.plan_name)}</b> · expires ${fmtDate(voucher.expires_at)}</p>
+  <p class="small muted">Code: <code>${esc(voucher.code)}</code> — keep it to reconnect.</p>
+  ${routerLogin || ''}
+  ${dst && !routerLogin ? `<a class="btn primary" href="${esc(dst)}">Continue browsing</a>` : ''}
+</div>
+<script>
+const t=document.querySelector('.timer');let s=+t.dataset.remaining;
+setInterval(()=>{s=Math.max(0,s-1);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;
+t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');},1000);
+</script>`);
+  },
+
+  status({ voucher, error, code }) {
+    return layout('Check time', `
+<div class="card portal-card">
+  <h1>Check remaining time</h1>
+  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+  ${voucher ? `<div class="status-box">${badge(voucher.status)}
+    <p><b>${esc(voucher.plan_name)}</b></p>
+    ${voucher.status === 'active' ? `<div class="timer">${fmtRemaining(voucher.remaining_seconds)}</div><p class="muted">left · expires ${fmtDate(voucher.expires_at)}</p>` : ''}
+    ${voucher.status === 'unused' ? `<p class="muted">Not used yet. The clock starts when you first connect.</p>` : ''}
+    ${voucher.status === 'expired' ? `<p class="muted">Expired ${fmtDate(voucher.expires_at)}</p>` : ''}
+  </div>` : ''}
+  <form method="get" action="/status">
+    <input class="code-input" name="code" placeholder="XXXX-XXXX" value="${esc(code || '')}" required>
+    <button class="btn">Check</button>
+  </form>
+  <a class="small" href="/">← Back to login</a>
+</div>`);
+  },
+
+  login({ error }) {
+    return layout('Admin login', `
+<div class="card portal-card">
+  <h1>Admin login</h1>
+  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+  <form method="post" action="/admin/login">
+    <input type="password" name="password" placeholder="Password" required autofocus>
+    <button class="btn primary">Log in</button>
+  </form>
+</div>`);
+  },
+
+  dashboard({ stats, plans, flash }) {
+    const max = Math.max(1, ...stats.days.map(d => d.revenue));
+    return layout('Dashboard', `
+<h1>Dashboard</h1>
+<div class="tiles">
+  <div class="tile"><span>Revenue today</span><b>${money(stats.revenueToday)}</b><small>${stats.soldToday} vouchers</small></div>
+  <div class="tile"><span>Total revenue</span><b>${money(stats.revenue)}</b></div>
+  <div class="tile"><span>Active now</span><b>${stats.active}</b></div>
+  <div class="tile"><span>Unused stock</span><b>${stats.unused}</b></div>
+  <div class="tile"><span>Expired</span><b>${stats.expired}</b></div>
+</div>
+<div class="grid2">
+  <section class="card">
+    <h2>Revenue, last 14 days</h2>
+    <div class="bars">${stats.days.map(d => `<div class="bar" title="${d.day}: ${money(d.revenue)}"><i style="height:${(d.revenue / max * 100).toFixed(1)}%"></i><span>${d.day.slice(8)}</span></div>`).join('')}</div>
+  </section>
+  <section class="card">
+    <h2>Generate vouchers</h2>
+    ${views.generateForm(plans)}
+  </section>
+</div>`, { admin: true, flash });
+  },
+
+  generateForm(plans) {
+    return `<form method="post" action="/admin/batches" class="stack">
+  <label>Plan<select name="plan_id" required>${plans.map(p => `<option value="${p.id}">${esc(p.name)} — ${money(p.price)}</option>`).join('')}</select></label>
+  <label>Quantity<input type="number" name="quantity" value="20" min="1" max="500" required></label>
+  <label>Note (optional)<input name="note" placeholder="e.g. Shop counter, Dec"></label>
+  <button class="btn primary">Generate &amp; print</button>
+</form>`;
+  },
+
+  vouchers({ rows, filters, flash }) {
+    return layout('Vouchers', `
+<h1>Vouchers</h1>
+<form class="filters" method="get">
+  <input name="q" placeholder="Search code or MAC" value="${esc(filters.q || '')}">
+  <select name="status"><option value="">All statuses</option>${['unused', 'active', 'expired', 'revoked'].map(s => `<option ${filters.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+  ${filters.batch ? `<input type="hidden" name="batch" value="${esc(filters.batch)}">` : ''}
+  <button class="btn">Filter</button>
+  <a class="btn" href="/admin/export.csv?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v))}">Export CSV</a>
+</form>
+<div class="card table-card"><table>
+<thead><tr><th>Code</th><th>Plan</th><th>Status</th><th>Device</th><th>First used</th><th>Expires / left</th><th></th></tr></thead>
+<tbody>${rows.map(v => `<tr>
+  <td><code>${esc(v.code)}</code></td><td>${esc(v.plan_name)}</td><td>${badge(v.status)}</td>
+  <td class="small">${esc(v.device_mac || v.device_ip || '—')}</td>
+  <td class="small">${fmtDate(v.first_used_at)}</td>
+  <td class="small">${v.status === 'active' ? fmtRemaining(v.remaining_seconds) + ' left' : fmtDate(v.expires_at)}</td>
+  <td class="actions">
+    ${v.revoked ? `<form method="post" action="/admin/vouchers/${v.id}/restore"><button class="link">Restore</button></form>`
+      : `<form method="post" action="/admin/vouchers/${v.id}/revoke" onsubmit="return confirm('Disable ${esc(v.code)}?')"><button class="link danger">Disable</button></form>`}
+    ${v.device_mac || v.device_ip ? `<form method="post" action="/admin/vouchers/${v.id}/reset"><button class="link" title="Let the customer move this voucher to a new device">Reset device</button></form>` : ''}
+  </td></tr>`).join('') || '<tr><td colspan="7" class="muted">No vouchers match.</td></tr>'}</tbody>
+</table></div>`, { admin: true, flash });
+  },
+
+  batches({ batches, plans, flash }) {
+    return layout('Batches', `
+<h1>Batches</h1>
+<div class="grid2">
+<div class="card table-card"><table>
+<thead><tr><th>#</th><th>Plan</th><th>Qty</th><th>Used</th><th>Note</th><th>Created</th><th></th></tr></thead>
+<tbody>${batches.map(b => `<tr><td>${b.id}</td><td>${esc(b.plan_name)}</td><td>${b.quantity}</td><td>${b.used}</td>
+<td class="small">${esc(b.note || '')}</td><td class="small">${fmtDate(b.created_at)}</td>
+<td class="actions"><a href="/admin/batches/${b.id}/print" target="_blank">Print</a> <a href="/admin/vouchers?batch=${b.id}">View</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No batches yet.</td></tr>'}</tbody>
+</table></div>
+<section class="card"><h2>New batch</h2>${views.generateForm(plans)}</section>
+</div>`, { admin: true, flash });
+  },
+
+  plans({ plans, flash }) {
+    return layout('Plans', `
+<h1>Plans</h1>
+<div class="grid2">
+<div class="card table-card"><table>
+<thead><tr><th>Name</th><th>Duration</th><th>Price</th><th>Data cap</th><th>Status</th><th></th></tr></thead>
+<tbody>${plans.map(p => `<tr><td>${esc(p.name)}</td><td>${fmtDuration(p.duration_minutes)}</td><td>${money(p.price)}</td>
+<td>${p.data_limit_mb ? p.data_limit_mb + ' MB' : 'Unlimited'}</td><td>${p.active ? badge('active') : badge('revoked').replace('revoked', 'hidden')}</td>
+<td><form method="post" action="/admin/plans/${p.id}/toggle"><button class="link">${p.active ? 'Hide' : 'Show'}</button></form></td></tr>`).join('')}</tbody>
+</table></div>
+<section class="card"><h2>Add plan</h2>
+<form method="post" action="/admin/plans" class="stack">
+  <label>Name<input name="name" placeholder="e.g. 3 Hours" required></label>
+  <label>Duration<span class="row"><input type="number" name="duration" min="1" value="3" required>
+    <select name="unit"><option value="60">hours</option><option value="1">minutes</option><option value="1440">days</option><option value="10080">weeks</option><option value="43200">months (30d)</option></select></span></label>
+  <label>Price (${CURRENCY})<input type="number" step="0.01" min="0" name="price" required></label>
+  <label>Data cap MB (optional)<input type="number" min="1" name="data_limit_mb" placeholder="Unlimited"></label>
+  <button class="btn primary">Add plan</button>
+</form></section></div>`, { admin: true, flash });
+  },
+
+  print({ batch, rows, portalUrl }) {
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Batch #${batch.id} vouchers</title>
+<link rel="stylesheet" href="/static/style.css"></head><body class="print">
+<div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
+<div class="sheet">${rows.map(v => `<div class="ticket">
+  <div class="t-brand">${esc(BRAND)}</div>
+  <div class="t-plan">${esc(v.plan_name)} · ${money(v.price)}</div>
+  <div class="t-code">${esc(v.code)}</div>
+  <div class="t-help">Connect to WiFi, open ${esc(portalUrl)} and enter the code. Valid ${fmtDuration(v.duration_minutes)} from first use · 1 device.</div>
+</div>`).join('')}</div></body></html>`;
+  },
+};
+
+module.exports = views;

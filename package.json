@@ -1,0 +1,11 @@
+{
+  "name": "wifi-voucher-system",
+  "version": "1.0.0",
+  "description": "Standalone WiFi hotspot voucher system: captive portal, admin dashboard, printable vouchers",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js"
+  },
+  "engines": { "node": ">=22.5" },
+  "license": "MIT"
+}
