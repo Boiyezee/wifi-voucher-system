@@ -68,3 +68,4 @@ body.auth .center{min-height:100vh;justify-content:center;padding:2rem 1rem}
 .auth-btn:hover{filter:brightness(1.1)}
 .auth-error{background:rgba(220,38,38,.15);border:1px solid rgba(248,113,113,.35);color:#fecaca;border-radius:10px;padding:.6rem .8rem;margin-bottom:1rem;font-size:.9rem}
 .auth-note{text-align:center;color:#8c87ab;font-size:.78rem;margin:1.2rem 0 0}
+.auth-card input:-webkit-autofill,.auth-card input:-webkit-autofill:hover,.auth-card input:-webkit-autofill:focus{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 1000px #1a1730 inset;caret-color:#fff;transition:background-color 9999s}
