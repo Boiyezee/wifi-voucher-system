@@ -25,7 +25,7 @@ ADMIN_PASSWORD=yourpassword node server.js
 |---|---|---|
 | `ADMIN_PASSWORD` | `admin123` | Admin login. **Change this.** |
 | `SESSION_SECRET` | random | Set this so admin logins survive restarts |
-| `BRAND_NAME` | `SkyNet WiFi` | Name shown on the portal and tickets |
+| `BRAND_NAME` | `Blue Hub` | Name shown on the portal and tickets |
 | `CURRENCY` | `KES` | Currency label |
 | `PORTAL_URL` | `wifi.login` | Address printed on tickets |
 | `API_KEY` | (off) | Turns on the router API |
