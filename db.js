@@ -50,10 +50,9 @@ CREATE INDEX IF NOT EXISTS idx_vouchers_batch ON vouchers(batch_id);
 // Seed some starter plans on first run
 if (db.prepare('SELECT COUNT(*) AS n FROM plans').get().n === 0) {
   const ins = db.prepare('INSERT INTO plans (name, duration_minutes, price) VALUES (?, ?, ?)');
-  ins.run('1 Hour', 60, 20);
-  ins.run('1 Day', 1440, 50);
-  ins.run('1 Week', 10080, 250);
-  ins.run('1 Month', 43200, 800);
+  ins.run('8 Hours', 480, 100);
+  ins.run('24 Hours', 1440, 150);
+  ins.run('48 Hours', 2880, 250);
 }
 
 // Unambiguous alphabet (no 0/O, 1/I/L)
