@@ -7,6 +7,7 @@ const { URL } = require('node:url');
 const db = require('./db');
 const V = require('./views');
 const { qrSvg } = require('./qr');
+const loadingPage = require('./loading');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
@@ -25,9 +26,9 @@ const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').
 function isAdmin(req) { const v = unsign(cookies(req).sid); return v && Number(v.split(':')[1]) > Date.now(); }
 
 const send = (res, status, body, type = 'text/html; charset=utf-8', headers = {}) => {
-  res.writeHead(status, { 'Content-Type': type, 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', ...headers }); res.end(body); };
+  res.writeHead(status, { 'Content-Type': type, 'X-App': 'bluehub', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', ...headers }); res.end(body); };
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json');
-const redirect = (res, to, headers = {}) => { res.writeHead(303, { Location: to, ...headers }); res.end(); };
+const redirect = (res, to, headers = {}) => { res.writeHead(303, { Location: to, 'X-App': 'bluehub', ...headers }); res.end(); };
 const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
 
 function readBody(req) {
@@ -69,10 +70,12 @@ route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.l
 route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req)), 'image/svg+xml',
   { 'Cache-Control': 'public, max-age=86400', ...(query.download ? { 'Content-Disposition': 'attachment; filename="voucher-page-qr.svg"' } : {}) }));
 route('GET', '/offline', (req, res) => send(res, 200, V.offline()));
+const LOADING_HTML = loadingPage(V.BRAND);
+route('GET', '/loading', (req, res) => send(res, 200, LOADING_HTML, 'text/html; charset=utf-8', { 'Cache-Control': 'no-cache' }));
 route('GET', '/sw.js', (req, res) => send(res, 200, fs.readFileSync(path.join(__dirname, 'public', 'sw.js')), 'text/javascript', { 'Cache-Control': 'no-cache' }));
 route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringify({
   name: V.BRAND + ' WiFi', short_name: V.BRAND, description: 'Sign in to ' + V.BRAND + ' WiFi with your voucher code',
-  start_url: '/', scope: '/', display: 'standalone', background_color: '#f2f4fa', theme_color: '#020560',
+  start_url: '/', scope: '/', display: 'standalone', background_color: '#020560', theme_color: '#020560',
   icons: [
     { src: '/static/icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/static/icon-512.png', sizes: '512x512', type: 'image/png' },

@@ -30,7 +30,26 @@ ${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <s
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
-</main></body></html>`;
+</main>
+<div class="busy" hidden><div class="busy-ring"></div></div>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+(function(){
+  var busy = document.querySelector('.busy'), t;
+  function show(){ clearTimeout(t); t = setTimeout(function(){ busy.hidden = false; }, 250); }
+  document.addEventListener('submit', function(e){ if (!e.defaultPrevented && e.target.target !== '_blank') show(); });
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || a.target || a.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    var u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || /\.(csv|rsc|svg)$/.test(u.pathname)) return;
+    if (u.pathname === location.pathname && u.search === location.search) return;   // same page / #anchor
+    show();
+  });
+  window.addEventListener('pageshow', function(){ clearTimeout(t); busy.hidden = true; });
+})();
+</script>
+</body></html>`;
 }
 
 const badge = s => `<span class="badge ${s}">${s}</span>`;
@@ -76,7 +95,6 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
 </div>
 <script>
 (function(){
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
   var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (standalone) return;
   var box = document.querySelector('.v-install'), btn = box.querySelector('button'), help = box.querySelector('.v-install-help'), deferred;

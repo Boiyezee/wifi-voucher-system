@@ -1,23 +1,53 @@
-// Service worker: makes the voucher page installable and gives a friendly offline screen.
-// Pages are always fetched live (voucher status must never be stale); only static files are cached.
-const CACHE = 'bluehub-v2';
-const STATIC = ['/static/bg-beach.jpg', '/static/logo.png', '/static/icon-192.png', '/offline'];
+// Service worker for Blue Hub.
+// 1. Makes the voucher page installable as an app.
+// 2. Shows a branded loading screen instead of Render's "waking up" page when the
+//    free server is asleep: if a page doesn't arrive within a few seconds (or the
+//    response isn't from our app), the cached /loading page is shown. It waits for
+//    the server to wake, then reloads the page the person asked for.
+// Pages are never served from cache: voucher status must always be live.
+const CACHE = 'bluehub-v3';
+const PRECACHE = ['/loading', '/static/logo.png', '/static/icon-192.png', '/static/bg-beach.jpg'];
+const SLOW_MS = 3000;          // wait this long for a normal page before showing the loader
+let warmUntil = 0;             // after the server answers, skip the loader for a while
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+
+const isOurs = res => res && res.headers.get('X-App') === 'bluehub';
+const loader = () => caches.match('/loading').then(r => r || Response.error());
+const markWarm = res => { if (res && res.ok && isOurs(res)) warmUntil = Date.now() + 120000; return res; };
+
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
-  if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/offline')));
+  if (req.method !== 'GET') return;                      // form posts go straight through
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+
+  if (url.pathname === '/healthz') {                     // the loader polls this
+    e.respondWith(fetch(req).then(markWarm));
     return;
   }
-  if (new URL(req.url).pathname.startsWith('/static/')) {
+
+  if (req.mode === 'navigate' && url.pathname !== '/loading') {
+    const page = fetch(req).then(res => { if (isOurs(res)) warmUntil = Date.now() + 120000; return res; });
+    if (Date.now() < warmUntil) {                          // server known to be awake: no loader
+      e.respondWith(page.catch(loader));
+      return;
+    }
+    const timer = new Promise(resolve => setTimeout(() => resolve('slow'), SLOW_MS));
+    e.respondWith(Promise.race([page, timer]).then(r => {
+      if (r === 'slow') return loader();                   // asleep or slow: show our loader
+      return isOurs(r) ? r : loader();                     // Render's own waking-up page → ours instead
+    }).catch(loader));                                     // no connection → loader waits for it
+    return;
+  }
+
+  if (url.pathname.startsWith('/static/')) {
     e.respondWith(caches.match(req).then(hit => hit || fetch(req)));
   }
 });
