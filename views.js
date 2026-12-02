@@ -2,6 +2,7 @@
 const BRAND = process.env.BRAND_NAME || 'Blue Hub';
 const CURRENCY = process.env.CURRENCY || 'LRD';
 
+const CSS_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
@@ -15,7 +16,7 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(BRAND)}</title>
-<link rel="stylesheet" href="/static/style.css"></head>
+<link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
 <nav><a href="/admin">Dashboard</a><a href="/admin/vouchers">Vouchers</a><a href="/admin/batches">Batches</a><a href="/admin/plans">Plans</a>
@@ -200,7 +201,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 
   print({ batch, rows, portalUrl }) {
     return `<!doctype html><html><head><meta charset="utf-8"><title>Batch #${batch.id} vouchers</title>
-<link rel="stylesheet" href="/static/style.css"></head><body class="print">
+<link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head><body class="print">
 <div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
 <div class="sheet">${rows.map(v => `<div class="ticket">
   <div class="t-brand">${esc(BRAND)}</div>
