@@ -159,7 +159,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/static/')) {
       const file = path.join(STATIC, path.normalize(url.pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
       if (!file.startsWith(STATIC) || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
-      return send(res, 200, fs.readFileSync(file), file.endsWith('.css') ? 'text/css' : 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
+      return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
     }
     for (const r of routes) {
       const m = r.method === req.method && url.pathname.match(r.re);

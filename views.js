@@ -16,6 +16,7 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(BRAND)}</title>
+<link rel="icon" href="/static/logo.png">
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
@@ -33,63 +34,67 @@ const views = {
   esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY,
 
   portal({ error, plans, params }) {
-    const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-orig']
+    const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-login-only', 'link-orig']
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
-<div class="card portal-card">
-  <div class="wifi-icon">📶</div>
-  <h1>${esc(BRAND)}</h1>
-  <p class="muted">Enter your voucher code to get online.</p>
-  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+<div class="v-card">
+  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <h1 class="v-title">SIGN IN</h1>
+  <p class="v-sub">Enter your ${esc(BRAND)} voucher code</p>
+  ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
   <form method="post" action="/redeem" autocomplete="off">
     ${hidden}
-    <input class="code-input" name="code" placeholder="XXXX-XXXX" maxlength="9" required autofocus
+    <input class="v-input v-code" name="code" placeholder="voucher code" maxlength="9" required autofocus aria-label="Voucher code"
+      autocapitalize="characters" spellcheck="false"
       value="${esc(params.code || '')}" oninput="let v=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'');this.value=v.length>4?v.slice(0,4)+'-'+v.slice(4,8):v">
-    <button class="btn primary big">Connect</button>
+    <a class="v-link" href="/status">Check my remaining time</a>
+    <button class="v-btn">ENTER</button>
   </form>
-  <a class="small" href="/status">Check my remaining time</a>
 </div>
-${plans.length ? `<div class="card prices"><h3>Prices</h3><ul>${plans.map(p =>
+${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
   `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
-  <p class="small muted">Buy a voucher from our attendant.</p></div>` : ''}`);
+  <p>Buy a voucher from our attendant.</p></div>` : ''}`, { bodyClass: 'voucher' });
   },
 
   connected({ voucher, firstUse, dst, routerLogin }) {
     return layout('Connected', `
-<div class="card portal-card">
-  <div class="wifi-icon ok">✓</div>
-  <h1>You're connected</h1>
-  <p class="muted">${firstUse ? 'Your voucher is now active on this device.' : 'Welcome back.'}</p>
-  <div class="timer" data-remaining="${voucher.remaining_seconds}">${fmtRemaining(voucher.remaining_seconds)}</div>
-  <p class="muted">remaining on <b>${esc(voucher.plan_name)}</b> · expires ${fmtDate(voucher.expires_at)}</p>
-  <p class="small muted">Code: <code>${esc(voucher.code)}</code> — keep it to reconnect.</p>
-  ${routerLogin || ''}
-  ${dst && !routerLogin ? `<a class="btn primary" href="${esc(dst)}">Continue browsing</a>` : ''}
+<div class="v-card">
+  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <h1 class="v-title">YOU'RE ONLINE</h1>
+  <p class="v-sub">${firstUse ? 'Your voucher is now active on this device.' : 'Welcome back.'}</p>
+  <div class="v-timer" data-remaining="${voucher.remaining_seconds}">${fmtRemaining(voucher.remaining_seconds)}</div>
+  <p class="v-sub">left on <b>${esc(voucher.plan_name)}</b> · expires ${fmtDate(voucher.expires_at)}</p>
+  <p class="v-small">Code <code>${esc(voucher.code)}</code> · keep it to reconnect</p>
+  ${routerLogin ? routerLogin.replace('class="btn primary"', 'class="v-btn"') : ''}
+  ${dst && !routerLogin ? `<a class="v-btn" href="${esc(dst)}">CONTINUE</a>` : ''}
 </div>
 <script>
-const t=document.querySelector('.timer');let s=+t.dataset.remaining;
+const t=document.querySelector('.v-timer');let s=+t.dataset.remaining;
 setInterval(()=>{s=Math.max(0,s-1);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;
 t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');},1000);
-</script>`);
+</script>`, { bodyClass: 'voucher' });
   },
 
   status({ voucher, error, code }) {
+    const label = { unused: 'NOT USED YET', active: 'ACTIVE', expired: 'EXPIRED', revoked: 'DISABLED' };
     return layout('Check time', `
-<div class="card portal-card">
-  <h1>Check remaining time</h1>
-  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
-  ${voucher ? `<div class="status-box">${badge(voucher.status)}
-    <p><b>${esc(voucher.plan_name)}</b></p>
-    ${voucher.status === 'active' ? `<div class="timer">${fmtRemaining(voucher.remaining_seconds)}</div><p class="muted">left · expires ${fmtDate(voucher.expires_at)}</p>` : ''}
-    ${voucher.status === 'unused' ? `<p class="muted">Not used yet. The clock starts when you first connect.</p>` : ''}
-    ${voucher.status === 'expired' ? `<p class="muted">Expired ${fmtDate(voucher.expires_at)}</p>` : ''}
+<div class="v-card">
+  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <h1 class="v-title">CHECK TIME</h1>
+  ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
+  ${voucher ? `<div class="v-status">
+    <span class="v-pill ${voucher.status}">${label[voucher.status]}</span>
+    <p class="v-sub"><b>${esc(voucher.plan_name)}</b></p>
+    ${voucher.status === 'active' ? `<div class="v-timer">${fmtRemaining(voucher.remaining_seconds)}</div><p class="v-sub">left · expires ${fmtDate(voucher.expires_at)}</p>` : ''}
+    ${voucher.status === 'unused' ? `<p class="v-sub">The clock starts when you first connect.</p>` : ''}
+    ${voucher.status === 'expired' ? `<p class="v-sub">Expired ${fmtDate(voucher.expires_at)}</p>` : ''}
   </div>` : ''}
   <form method="get" action="/status">
-    <input class="code-input" name="code" placeholder="XXXX-XXXX" value="${esc(code || '')}" required>
-    <button class="btn">Check</button>
+    <input class="v-input v-code" name="code" placeholder="voucher code" value="${esc(code || '')}" required aria-label="Voucher code" autocapitalize="characters" spellcheck="false">
+    <a class="v-link" href="/">Back to sign in</a>
+    <button class="v-btn">CHECK</button>
   </form>
-  <a class="small" href="/">← Back to login</a>
-</div>`);
+</div>`, { bodyClass: 'voucher' });
   },
 
   login({ error }) {

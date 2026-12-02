@@ -69,3 +69,31 @@ body.auth .center{min-height:100vh;justify-content:center;padding:2rem 1rem}
 .auth-error{background:rgba(220,38,38,.15);border:1px solid rgba(248,113,113,.35);color:#fecaca;border-radius:10px;padding:.6rem .8rem;margin-bottom:1rem;font-size:.9rem}
 .auth-note{text-align:center;color:#8c87ab;font-size:.78rem;margin:1.2rem 0 0}
 .auth-card input:-webkit-autofill,.auth-card input:-webkit-autofill:hover,.auth-card input:-webkit-autofill:focus{-webkit-text-fill-color:#fff;-webkit-box-shadow:0 0 0 1000px #1a1730 inset;caret-color:#fff;transition:background-color 9999s}
+/* customer voucher sign-in (navy + yellow) */
+body.voucher{min-height:100vh;background:#f2f4fa;font-family:Montserrat,"Segoe UI",system-ui,-apple-system,sans-serif}
+body.voucher .center{min-height:100vh;justify-content:center;padding:2.5rem 1rem;gap:1.4rem}
+.v-card{width:100%;max-width:340px;margin:0 auto;background:#020560;border-radius:34px;padding:2.4rem 2rem 2.2rem;text-align:center;color:#fff;
+  box-shadow:0 2px 0 #fff,0 12px 0 #ffcc00,0 22px 40px rgba(2,5,96,.25)}
+.v-logo{width:92px;height:92px;display:block;margin:0 auto 1.3rem}
+.v-title{font-weight:800;font-size:1.45rem;letter-spacing:.04em;margin:0 0 .3rem;color:#fff}
+.v-sub{color:#b9bde8;font-size:.9rem;margin:.2rem 0 1.4rem}.v-sub b{color:#fff}
+.v-card form{display:flex;flex-direction:column;align-items:center}
+.v-input{background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.85);border-radius:0;color:#fff;text-align:center;
+  font:inherit;font-size:1.25rem;padding:.6rem .2rem;width:100%}
+.v-input::placeholder{color:#8a8db8;letter-spacing:0;text-transform:none;font-size:1.15rem}
+.v-input:focus{outline:0;border-bottom:2px solid #ffcc00}
+.v-code{letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.v-link{display:block;color:#fff;text-decoration:none;font-size:.92rem;margin:1.3rem 0 1.5rem}.v-link:hover{color:#ffcc00}
+.v-btn{display:inline-block;background:#ffcc00;color:#020560;border:0;border-radius:99px;padding:.75rem 2.6rem;min-width:170px;
+  font:inherit;font-size:1.05rem;letter-spacing:.08em;cursor:pointer;text-decoration:none;transition:transform .1s,filter .15s}
+.v-btn:hover{filter:brightness(1.06)}.v-btn:active{transform:translateY(1px)}
+.v-error{background:rgba(255,204,0,.12);border:1px solid rgba(255,204,0,.5);color:#ffe27a;border-radius:12px;padding:.6rem .8rem;margin:0 0 1rem;font-size:.88rem}
+.v-timer{font:700 2.3rem ui-monospace,Menlo,monospace;color:#ffcc00;margin:.2rem 0}
+.v-small{color:#8a8db8;font-size:.8rem;margin:0 0 1.4rem}.v-small code{color:#fff}
+.v-status{margin-bottom:1rem}
+.v-pill{display:inline-block;padding:.2rem .8rem;border-radius:99px;font-size:.72rem;font-weight:700;letter-spacing:.06em;margin-bottom:.6rem;background:#fff;color:#020560}
+.v-pill.active{background:#ffcc00}.v-pill.expired,.v-pill.revoked{background:#9a9a9a;color:#fff}
+.v-prices{width:100%;max-width:340px;margin:1rem auto 0;background:#fff;border-radius:22px;padding:1.2rem 1.5rem;color:#020560;box-shadow:0 6px 20px rgba(2,5,96,.08)}
+.v-prices h3{font-size:.85rem;letter-spacing:.08em;text-transform:uppercase;margin:0 0 .5rem}
+.v-prices ul{list-style:none;margin:0;padding:0}.v-prices li{display:flex;justify-content:space-between;padding:.5rem 0;border-bottom:1px solid #e6e8f3}
+.v-prices li:last-child{border:0}.v-prices p{color:#6b6f99;font-size:.8rem;margin:.6rem 0 0}
