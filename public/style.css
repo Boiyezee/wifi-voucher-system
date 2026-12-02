@@ -53,3 +53,18 @@ body.print{background:#fff}.printbar{padding:1rem;display:flex;gap:1rem;align-it
 .t-code{font:700 1.35rem ui-monospace,Menlo,monospace;letter-spacing:.08em;margin:2mm 0}
 .t-help{font-size:.62rem;color:var(--muted);line-height:1.3}
 @media print{.no-print{display:none}.sheet{padding:0}@page{margin:10mm}}
+/* admin sign-in (dark purple) */
+body.auth{min-height:100vh;background:linear-gradient(135deg,#1e1b4b 0%,#3b1a78 45%,#6d28d9 100%);color:#ede9fe}
+body.auth .center{min-height:100vh;justify-content:center;padding:2rem 1rem}
+.auth-card{width:100%;max-width:360px;margin:0 auto;background:#221d3a;border:1px solid rgba(167,139,250,.18);border-radius:16px;padding:2.2rem 1.9rem 1.6rem;box-shadow:0 24px 60px rgba(15,10,40,.55)}
+.auth-card h1{text-align:center;color:#fff;font-size:1.55rem;margin:0}
+.auth-sub{text-align:center;color:#a5a1c4;margin:.3rem 0 1.6rem;font-size:.95rem}
+.auth-card form{display:flex;flex-direction:column}
+.auth-card label{font-size:.85rem;color:#ddd6fe;margin-bottom:.45rem}
+.auth-card input{background:#1a1730;border:1px solid #3b3463;color:#fff;border-radius:10px;padding:.75rem .85rem;margin-bottom:1.4rem}
+.auth-card input::placeholder{color:#6f6a92}
+.auth-card input:focus{outline:2px solid #8b5cf6;outline-offset:0;border-color:transparent}
+.auth-btn{font:inherit;font-weight:700;color:#fff;border:0;border-radius:10px;padding:.8rem;cursor:pointer;background:linear-gradient(90deg,#8b5cf6,#a855f7);transition:filter .15s}
+.auth-btn:hover{filter:brightness(1.1)}
+.auth-error{background:rgba(220,38,38,.15);border:1px solid rgba(248,113,113,.35);color:#fecaca;border-radius:10px;padding:.6rem .8rem;margin-bottom:1rem;font-size:.9rem}
+.auth-note{text-align:center;color:#8c87ab;font-size:.78rem;margin:1.2rem 0 0}

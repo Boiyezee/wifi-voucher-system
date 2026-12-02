@@ -11,12 +11,12 @@ const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' 
 const fmtDate = iso => iso ? new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const fmtRemaining = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 
-function layout(title, body, { admin = false, flash } = {}) {
+function layout(title, body, { admin = false, flash, bodyClass } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(BRAND)}</title>
 <link rel="stylesheet" href="/static/style.css"></head>
-<body class="${admin ? 'admin' : 'portal'}">
+<body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
 <nav><a href="/admin">Dashboard</a><a href="/admin/vouchers">Vouchers</a><a href="/admin/batches">Batches</a><a href="/admin/plans">Plans</a>
 <form method="post" action="/admin/logout"><button class="link">Log out</button></form></nav></header>` : ''}
@@ -92,15 +92,18 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   },
 
   login({ error }) {
-    return layout('Admin login', `
-<div class="card portal-card">
-  <h1>Admin login</h1>
-  ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+    return layout('Admin sign in', `
+<div class="auth-card">
+  <h1>Sign In</h1>
+  <p class="auth-sub">Welcome to ${esc(BRAND)} Admin</p>
+  ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
   <form method="post" action="/admin/login">
-    <input type="password" name="password" placeholder="Password" required autofocus>
-    <button class="btn primary">Log in</button>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autofocus autocomplete="current-password">
+    <button class="auth-btn">Sign In</button>
   </form>
-</div>`);
+  <p class="auth-note">Admin access only.</p>
+</div>`, { bodyClass: 'auth' });
   },
 
   dashboard({ stats, plans, flash }) {
