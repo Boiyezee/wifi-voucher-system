@@ -163,3 +163,13 @@ body.admin{background:
 /* browsers without backdrop blur: solid fallback */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.topbar{background:#14213d}}
 @media (max-width:700px){.topbar{margin:8px 8px 0;top:8px;border-radius:18px}.topbar nav a{padding:.4rem .65rem}}
+/* log out as a glass button */
+.logout-btn{display:inline-flex;align-items:center;gap:.45rem;font:inherit;font-weight:700;font-size:.92rem;color:#fff;cursor:pointer;
+  padding:.5rem 1.05rem;border-radius:999px;border:1px solid rgba(255,255,255,.28);
+  background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.08));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 12px rgba(20,33,61,.18);
+  transition:background .18s,border-color .18s,transform .1s}
+.logout-btn:hover{background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(255,255,255,.14));border-color:rgba(255,255,255,.42)}
+.logout-btn:active{transform:translateY(1px)}
+.logout-btn:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}
+@media (max-width:700px){.logout-btn{padding:.42rem .85rem;font-size:.85rem}}
