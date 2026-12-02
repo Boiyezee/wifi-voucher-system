@@ -1,6 +1,6 @@
 // HTML templates (server-rendered, no framework)
 const BRAND = process.env.BRAND_NAME || 'Blue Hub';
-const CURRENCY = process.env.CURRENCY || 'KES';
+const CURRENCY = process.env.CURRENCY || 'LRD';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
