@@ -25,7 +25,7 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="/static/logo.png" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
-<nav><a href="/admin">Dashboard</a><a href="/admin/vouchers">Vouchers</a><a href="/admin/batches">Batches</a><a href="/admin/plans">Plans</a></nav>
+<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="link">Log out</button></form></header>` : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
