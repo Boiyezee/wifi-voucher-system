@@ -1,7 +1,7 @@
 // Service worker: makes the voucher page installable and gives a friendly offline screen.
 // Pages are always fetched live (voucher status must never be stale); only static files are cached.
-const CACHE = 'bluehub-v1';
-const STATIC = ['/static/logo.png', '/static/icon-192.png', '/offline'];
+const CACHE = 'bluehub-v2';
+const STATIC = ['/static/bg-beach.jpg', '/static/logo.png', '/static/icon-192.png', '/offline'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC)).then(() => self.skipWaiting()));
