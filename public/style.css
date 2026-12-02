@@ -139,3 +139,27 @@ body.voucher main,body.auth main{position:relative;z-index:1}
 @media (max-width:700px){.topbar nav{gap:.2rem}.topbar nav a{padding:.4rem .6rem}}
 /* current page in admin menu */
 .topbar nav a[aria-current="page"]{background:rgba(96,140,255,.22);color:#fff;box-shadow:inset 0 -2px 0 #ffcc00}
+/* ---- iOS-style "liquid glass" admin header ---- */
+body.admin{background:
+  radial-gradient(900px 420px at 8% -10%, rgba(36,89,224,.16), transparent 60%),
+  radial-gradient(700px 360px at 95% 0%, rgba(255,204,0,.12), transparent 60%),
+  #f4f6fb}
+.topbar{position:sticky;top:12px;z-index:40;margin:12px 16px 0;padding:.6rem 1rem;border-radius:22px;
+  background:linear-gradient(180deg,rgba(30,45,90,.62),rgba(20,33,61,.52));
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);
+  border:1px solid rgba(255,255,255,.18);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.06),0 10px 30px rgba(20,33,61,.18)}
+/* menu as a glass capsule */
+.topbar nav{padding:.3rem;border-radius:999px;gap:.25rem;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.topbar nav a{border-radius:999px;padding:.45rem 1rem;color:#e2e8f0}
+.topbar nav a:hover,.topbar nav a:focus-visible{background:rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.topbar nav a[aria-current="page"]{background:linear-gradient(180deg,rgba(130,165,255,.45),rgba(96,140,255,.28));color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -2px 0 #ffcc00,0 4px 14px rgba(36,89,224,.25)}
+.topbar .logout .link{padding:.45rem .9rem;border-radius:999px;transition:background-color .18s}
+.topbar .logout .link:hover{background:rgba(255,255,255,.12)}
+/* browsers without backdrop blur: solid fallback */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.topbar{background:#14213d}}
+@media (max-width:700px){.topbar{margin:8px 8px 0;top:8px;border-radius:18px}.topbar nav a{padding:.4rem .65rem}}
