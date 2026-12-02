@@ -17,6 +17,11 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(BRAND)}</title>
 <link rel="icon" href="/static/logo.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#020560">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
@@ -33,7 +38,7 @@ const badge = s => `<span class="badge ${s}">${s}</span>`;
 const views = {
   esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY,
 
-  portal({ error, plans, params }) {
+  portal({ error, plans, params, publicUrl }) {
     const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-login-only', 'link-orig']
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
@@ -53,7 +58,44 @@ const views = {
 </div>
 ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
   `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
-  <p>Buy a voucher from our attendant.</p></div>` : ''}`, { bodyClass: 'voucher' });
+  <p>Buy a voucher from our attendant.</p></div>` : ''}
+${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
+  },
+
+  appBox(publicUrl) {
+    return `<div class="v-app">
+  <div class="v-qr">
+    <img src="/qr.svg" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
+    <p>Scan to open this page on another phone</p>
+    <a href="/qr.svg?download=1" download="${esc(BRAND.toLowerCase().replace(/\s+/g, '-'))}-qr.svg">Download QR code</a>
+  </div>
+  <div class="v-install" hidden>
+    <button type="button" class="v-btn v-install-btn">INSTALL APP</button>
+    <p class="v-install-help" hidden>On iPhone: tap <b>Share</b> <span aria-hidden="true">⎋</span>, then <b>Add to Home Screen</b>.</p>
+  </div>
+</div>
+<script>
+(function(){
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+  var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone) return;
+  var box = document.querySelector('.v-install'), btn = box.querySelector('button'), help = box.querySelector('.v-install-help'), deferred;
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; box.hidden = false; });
+  window.addEventListener('appinstalled', function(){ box.hidden = true; });
+  if (ios) box.hidden = false;
+  btn.addEventListener('click', function(){
+    if (deferred) { deferred.prompt(); deferred.userChoice.finally(function(){ deferred = null; box.hidden = true; }); }
+    else help.hidden = false;
+  });
+})();
+</script>`;
+  },
+
+  offline() {
+    return layout('Offline', `<div class="v-card"><img class="v-logo" src="/static/logo.png" alt="">
+<h1 class="v-title">NO CONNECTION</h1><p class="v-sub">Connect to the ${esc(BRAND)} WiFi network, then try again.</p>
+<button class="v-btn" onclick="location.reload()">RETRY</button></div>`, { bodyClass: 'voucher' });
   },
 
   connected({ voucher, firstUse, dst, routerLogin }) {

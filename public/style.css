@@ -97,3 +97,12 @@ body.voucher .center{min-height:100vh;justify-content:center;padding:2.5rem 1rem
 .v-prices h3{font-size:.85rem;letter-spacing:.08em;text-transform:uppercase;margin:0 0 .5rem}
 .v-prices ul{list-style:none;margin:0;padding:0}.v-prices li{display:flex;justify-content:space-between;padding:.5rem 0;border-bottom:1px solid #e6e8f3}
 .v-prices li:last-child{border:0}.v-prices p{color:#6b6f99;font-size:.8rem;margin:.6rem 0 0}
+/* app install + QR */
+.v-app{width:100%;max-width:340px;margin:0 auto;background:#fff;border-radius:22px;padding:1.3rem 1.5rem 1.4rem;text-align:center;color:#020560;box-shadow:0 6px 20px rgba(2,5,96,.08)}
+.v-qr img{display:block;margin:0 auto;width:150px;height:150px;border-radius:10px}
+.v-qr p{color:#6b6f99;font-size:.82rem;margin:.6rem 0 .3rem}
+.v-qr a{color:#020560;font-size:.82rem;font-weight:600}
+.v-install{margin-top:1.1rem;padding-top:1.1rem;border-top:1px solid #e6e8f3}
+.v-install[hidden],.v-install-help[hidden]{display:none}
+.v-install .v-btn{background:#020560;color:#fff}
+.v-install-help{color:#6b6f99;font-size:.82rem;margin:.8rem 0 0}

@@ -6,12 +6,15 @@ const path = require('node:path');
 const { URL } = require('node:url');
 const db = require('./db');
 const V = require('./views');
+const { qrSvg } = require('./qr');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const API_KEY = process.env.API_KEY || '';            // for router / external integrations
 const PORTAL_URL = process.env.PORTAL_URL || 'wifi.login';
+// Public address of the voucher page, used for the QR code (override with PUBLIC_URL)
+const publicUrl = req => (process.env.PUBLIC_URL || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`).replace(/\/+$/, '') + '/';
 if (!process.env.ADMIN_PASSWORD) console.warn('⚠  ADMIN_PASSWORD not set — using default "admin123". Set it before going live.');
 
 // ---------- helpers ----------
@@ -62,7 +65,20 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler, ...opts });
 
 // Public captive portal
-route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.listPlans(), params: query })));
+route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req) })));
+route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req)), 'image/svg+xml',
+  { 'Cache-Control': 'public, max-age=86400', ...(query.download ? { 'Content-Disposition': 'attachment; filename="voucher-page-qr.svg"' } : {}) }));
+route('GET', '/offline', (req, res) => send(res, 200, V.offline()));
+route('GET', '/sw.js', (req, res) => send(res, 200, fs.readFileSync(path.join(__dirname, 'public', 'sw.js')), 'text/javascript', { 'Cache-Control': 'no-cache' }));
+route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringify({
+  name: V.BRAND + ' WiFi', short_name: V.BRAND, description: 'Sign in to ' + V.BRAND + ' WiFi with your voucher code',
+  start_url: '/', scope: '/', display: 'standalone', background_color: '#f2f4fa', theme_color: '#020560',
+  icons: [
+    { src: '/static/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: '/static/icon-512.png', sizes: '512x512', type: 'image/png' },
+    { src: '/static/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+}), 'application/manifest+json'));
 
 route('POST', '/redeem', async (req, res) => {
   const body = await readBody(req); const ip = body.ip || clientIp(req);

@@ -12,6 +12,7 @@ A standalone hotspot voucher system. Customers enter a code on a captive-portal 
 - **Batches**: generate up to 500 vouchers at once and print them as cut-out tickets on A4 (4 per row)
 - **Voucher list**: search by code or MAC, filter by status, disable or restore a voucher, reset its device (when a customer changes phone), and export to CSV
 - **Security**: signed admin session cookies, a limit of 10 failed code attempts per 10 minutes per IP, and a login limit
+- **Install as an app + QR code**: the voucher page can be added to a phone's home screen (Android/Chrome shows an Install button; iPhone shows Add to Home Screen steps), and shows a QR code that opens the page
 - **Router API** for integrations (see below)
 
 ## Run locally
@@ -28,6 +29,7 @@ ADMIN_PASSWORD=yourpassword node server.js
 | `BRAND_NAME` | `Blue Hub` | Name shown on the portal and tickets |
 | `CURRENCY` | `LRD` | Currency label |
 | `PORTAL_URL` | `wifi.login` | Address printed on tickets |
+| `PUBLIC_URL` | (auto) | Address the QR code opens, e.g. `https://wifi.bluehub.com`. Defaults to the address the page was loaded from |
 | `API_KEY` | (off) | Turns on the router API |
 | `DB_PATH` | `./data/vouchers.db` | Location of the SQLite file |
 | `PORT` | `3000` | |
@@ -64,3 +66,5 @@ Grant the device access for `remaining_seconds`.
 - `db.js`: database schema and voucher logic
 - `views.js`: HTML pages
 - `public/style.css`: styles
+- `qr.js` + `vendor/qrcode/`: QR code generator (MIT, see its LICENSE)
+- `public/sw.js`: service worker for the installable app
