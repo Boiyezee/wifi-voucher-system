@@ -24,7 +24,7 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
-${admin ? `<header class="topbar"><a class="logo" href="/admin">${esc(BRAND)} <span>Admin</span></a>
+${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="/static/logo.png" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
 <nav><a href="/admin">Dashboard</a><a href="/admin/vouchers">Vouchers</a><a href="/admin/batches">Batches</a><a href="/admin/plans">Plans</a>
 <form method="post" action="/admin/logout"><button class="link">Log out</button></form></nav></header>` : ''}
 <main class="${admin ? 'wrap' : 'center'}">
