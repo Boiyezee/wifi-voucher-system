@@ -132,3 +132,8 @@ body.voucher main,body.auth main{position:relative;z-index:1}
 }
 /* bold admin menu */
 .topbar nav a{font-weight:700}
+/* admin menu hover: faded blue pill */
+.topbar nav{gap:.6rem}
+.topbar nav a{padding:.45rem .9rem;border-radius:8px;transition:background-color .18s ease,color .18s ease}
+.topbar nav a:hover,.topbar nav a:focus-visible{background:rgba(96,140,255,.22);color:#fff;outline:none}
+@media (max-width:700px){.topbar nav{gap:.2rem}.topbar nav a{padding:.4rem .6rem}}
