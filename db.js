@@ -164,13 +164,21 @@ const api = {
   listVouchers({ status, q, batch, limit = 200 } = {}) {
     const where = []; const args = [];
     if (batch) { where.push('v.batch_id = ?'); args.push(batch); }
-    if (q) { where.push('(v.code LIKE ? OR v.device_mac LIKE ?)'); args.push(`%${q.toUpperCase()}%`, `%${q}%`); }
+    if (q) { where.push('(v.code LIKE ? OR v.device_mac LIKE ?)'); args.push(`%${q.toUpperCase()}%`, `%${q.toUpperCase()}%`); }
+    const now = nowIso();
+    const statusSql = {
+      revoked: 'v.revoked = 1',
+      unused: 'v.revoked = 0 AND v.first_used_at IS NULL',
+      expired: 'v.revoked = 0 AND v.first_used_at IS NOT NULL AND v.expires_at <= ?',
+      active: 'v.revoked = 0 AND v.first_used_at IS NOT NULL AND v.expires_at > ?',
+    }[status];
+    if (statusSql) { where.push(statusSql); if (statusSql.includes('?')) args.push(now); }
     const rows = db.prepare(`
       SELECT v.*, p.name AS plan_name, p.price, p.duration_minutes
       FROM vouchers v JOIN plans p ON p.id = v.plan_id
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY v.id DESC LIMIT ${Math.min(limit, 5000)}`).all(...args).map(decorate);
-    return status ? rows.filter(r => r.status === status) : rows;
+      ORDER BY v.id DESC LIMIT ${Math.min(Number(limit) || 200, 5000)}`).all(...args).map(decorate);
+    return rows;
   },
 
   getVoucher(code) {
@@ -185,6 +193,9 @@ const api = {
    * - The same device can log in again until it expires.
    */
   redeem(code, { mac, ip } = {}) {
+    // Device identifiers come from the router redirect / request; keep only sane values
+    mac = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(String(mac || '')) ? String(mac).toUpperCase().replace(/-/g, ':') : null;
+    ip = /^[0-9A-Fa-f:.]{3,45}$/.test(String(ip || '')) ? String(ip) : null;
     const v = api.getVoucher(code);
     if (!v) return { ok: false, error: 'Invalid voucher code.' };
     if (v.status === 'revoked') return { ok: false, error: 'This voucher has been disabled.' };
@@ -193,14 +204,21 @@ const api = {
     if (v.status === 'unused') {
       const start = new Date();
       const expires = new Date(start.getTime() + v.duration_minutes * 60000);
-      db.prepare(`UPDATE vouchers SET first_used_at = ?, expires_at = ?, device_mac = ?, device_ip = ?,
-                  sold = 1, sold_at = COALESCE(sold_at, ?) WHERE id = ?`)
-        .run(start.toISOString(), expires.toISOString(), mac || null, ip || null, start.toISOString(), v.id);
-      return { ok: true, firstUse: true, voucher: api.getVoucher(code) };
+      // Only the first of two simultaneous first-uses wins (WHERE first_used_at IS NULL)
+      const r = db.prepare(`UPDATE vouchers SET first_used_at = ?, expires_at = ?, device_mac = ?, device_ip = ?,
+                  sold = 1, sold_at = COALESCE(sold_at, ?) WHERE id = ? AND first_used_at IS NULL AND revoked = 0`)
+        .run(start.toISOString(), expires.toISOString(), mac, ip, start.toISOString(), v.id);
+      if (r.changes) return { ok: true, firstUse: true, voucher: api.getVoucher(code) };
+      return api.redeem(code, { mac, ip });            // someone else just started it: re-check as active
     }
 
-    // active: only the bound device may reuse it
-    const sameDevice = v.device_mac ? (mac && mac.toLowerCase() === v.device_mac.toLowerCase()) : (ip && ip === v.device_ip);
+    // Active. After an admin "Reset device" nothing is bound: the next device takes it over.
+    if (!v.device_mac && !v.device_ip) {
+      db.prepare('UPDATE vouchers SET device_mac = ?, device_ip = ? WHERE id = ?').run(mac, ip, v.id);
+      return { ok: true, firstUse: false, voucher: api.getVoucher(code) };
+    }
+    // Otherwise only the bound device may reuse it
+    const sameDevice = v.device_mac ? (mac && mac === v.device_mac.toUpperCase()) : (ip && ip === v.device_ip);
     if (!sameDevice) return { ok: false, error: 'This voucher is already in use on another device.' };
     if (ip && ip !== v.device_ip) db.prepare('UPDATE vouchers SET device_ip = ? WHERE id = ?').run(ip, v.id);
     return { ok: true, firstUse: false, voucher: api.getVoucher(code) };
@@ -294,7 +312,7 @@ const api = {
       days.push({ day: d, revenue: soldRows.filter(v => (v.sold_at || '').startsWith(d)).reduce((a, v) => a + v.price, 0) });
     }
     return {
-      total: all.length, unused: count('unused'), active: count('active'),
+      total: all.length, unused: all.filter(v => v.status === 'unused' && !v.sold).length, active: count('active'),
       expired: count('expired'), revoked: count('revoked'),
       revenue: soldRows.reduce((a, v) => a + v.price, 0),
       revenueToday: soldRows.filter(v => (v.sold_at || '').startsWith(today)).reduce((a, v) => a + v.price, 0),

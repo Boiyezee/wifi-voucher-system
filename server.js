@@ -24,21 +24,33 @@ if (!process.env.ADMIN_PASSWORD) console.warn('⚠  ADMIN_PASSWORD not set — u
 const sign = v => v + '.' + crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('base64url');
 const unsign = s => { if (!s) return null; const i = s.lastIndexOf('.'); const v = s.slice(0, i);
   const a = Buffer.from(sign(v)), b = Buffer.from(s); return a.length === b.length && crypto.timingSafeEqual(a, b) ? v : null; };
-const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=').map(decodeURIComponent)).filter(p => p[0]));
+const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => { const i = c.indexOf('='); return i < 0 ? [] : [c.slice(0, i).trim(), safeDecode(c.slice(i + 1).trim())]; }).filter(p => p[0]));
 function isAdmin(req) { const v = unsign(cookies(req).sid); return v && Number(v.split(':')[1]) > Date.now(); }
 
 const send = (res, status, body, type = 'text/html; charset=utf-8', headers = {}) => {
   res.writeHead(status, { 'Content-Type': type, 'X-App': 'bluehub', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', ...headers }); res.end(body); };
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json');
 const redirect = (res, to, headers = {}) => { res.writeHead(303, { Location: to, 'X-App': 'bluehub', ...headers }); res.end(); };
-const clientIp = req => (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress;
+const clientIp = req => { const parts = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+  return parts[parts.length - 1] || req.socket.remoteAddress; };
+// A per-browser id (cookie) so limits apply per device: all hotspot customers share ONE public IP
+function deviceId(req, res) {
+  let id = cookies(req).did;
+  if (!/^[A-Za-z0-9_-]{16,32}$/.test(id || '')) {
+    id = crypto.randomBytes(12).toString('base64url');
+    res.appendHeader('Set-Cookie', `did=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+  }
+  return id;
+}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = ''; req.on('data', c => { data += c; if (data.length > 1e5) req.destroy(); });
     req.on('end', () => {
-      try { resolve((req.headers['content-type'] || '').includes('json') ? JSON.parse(data || '{}') : Object.fromEntries(new URLSearchParams(data))); }
-      catch (e) { reject(e); }
+      try { const isJson = (req.headers['content-type'] || '').includes('json'); let b = isJson ? JSON.parse(data || '{}') : Object.fromEntries(new URLSearchParams(data));
+        if (!b || typeof b !== 'object' || Array.isArray(b)) b = {}; resolve(b); }
+      catch { resolve({}); }            // malformed body: treat as empty, never crash
     }); req.on('error', reject);
   });
 }
@@ -50,13 +62,28 @@ function takeFlash(req, res) { const f = cookies(req).flash; if (!f) return null
 
 // Brute-force protection for code guessing: 10 failed attempts / 10 min per IP
 const attempts = new Map();
-function limited(ip) { const now = Date.now(); const a = (attempts.get(ip) || []).filter(t => now - t < 600000); attempts.set(ip, a); return a.length >= 10; }
-function failed(ip) { (attempts.get(ip) || attempts.set(ip, []).get(ip)).push(Date.now()); }
+function limited(key, max = 10) { const now = Date.now(); const a = (attempts.get(key) || []).filter(t => now - t < 600000);
+  if (a.length) attempts.set(key, a); else attempts.delete(key); return a.length >= max; }
+function failed(key) { (attempts.get(key) || attempts.set(key, []).get(key)).push(Date.now()); }
+// Code guessing: 10 misses per device, 100 per public IP, per 10 minutes
+const guessLimited = (req, res) => limited('dev:' + deviceId(req, res)) || limited('ip:' + clientIp(req), 100);
+const guessFailed = (req, res) => { failed('dev:' + deviceId(req, res)); failed('ip:' + clientIp(req)); };
+setInterval(() => { const now = Date.now();                 // housekeeping so the maps can't grow forever
+  for (const [k, a] of attempts) if (!a.some(t => now - t < 600000)) attempts.delete(k);
+  for (const [k, a] of orderLimit) if (!a.some(t => now - t < 3600e3)) orderLimit.delete(k); }, 600000).unref();
 
+const ROUTER_HOSTS = (process.env.ROUTER_LOGIN_HOSTS || '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+function routerTargetAllowed(target) {
+  let u; try { u = new URL(String(target || '')); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const h = u.hostname.toLowerCase();
+  return ROUTER_HOSTS.includes(h) || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h)
+    || h.endsWith('.local') || h === 'localhost' || !h.includes('.');      // private IPs, .local, bare names like "hotspot"
+}
 // Router login hand-off (MikroTik hotspot external login page passes link-login-only / link-login)
 function routerLoginForm(params, code) {
   const target = params['link-login-only'] || params['link-login'];
-  if (!target || !/^https?:\/\//.test(target)) return '';
+  if (!routerTargetAllowed(target)) return '';
   return `<form id="rl" method="post" action="${V.esc(target)}">
     <input type="hidden" name="username" value="${V.esc(code)}"><input type="hidden" name="password" value="${V.esc(code)}">
     <input type="hidden" name="dst" value="${V.esc(params.dst || '')}"><button class="btn primary">Start browsing</button></form>
@@ -72,7 +99,9 @@ route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.l
 
 // ---------- mobile money purchases (manual confirmation) ----------
 const orderLimit = new Map();     // max 6 new orders per IP per hour
-function tooManyOrders(ip) { const now = Date.now(); const a = (orderLimit.get(ip) || []).filter(t => now - t < 3600e3); orderLimit.set(ip, a); return a.length >= 6; }
+function countOrders(key) { const now = Date.now(); const a = (orderLimit.get(key) || []).filter(t => now - t < 3600e3); orderLimit.set(key, a); return a; }
+function tooManyOrders(req, res) { return countOrders('dev:' + deviceId(req, res)).length >= 6 || countOrders('ip:' + clientIp(req)).length >= 40; }
+function noteOrder(req, res) { countOrders('dev:' + deviceId(req, res)).push(Date.now()); countOrders('ip:' + clientIp(req)).push(Date.now()); }
 function normPhone(p) {
   let d = String(p || '').replace(/[^\d+]/g, '');
   if (d.startsWith('+231')) d = '0' + d.slice(4); else if (d.startsWith('231') && d.length >= 11) d = '0' + d.slice(3);
@@ -86,30 +115,31 @@ route('POST', '/buy', async (req, res) => {
   if (!P.enabledMethods(settings).includes(b.method)) return fail('Please choose how you will pay.');
   const phone = normPhone(b.payer_phone);
   if (!phone) return fail('Please enter a valid Liberian mobile number, e.g. 0881234567.');
-  if (tooManyOrders(clientIp(req))) return fail('Too many purchases started from this device. Please try again later or contact us.');
+  if (tooManyOrders(req, res)) return fail('Too many purchases started from this device. Please try again later or contact us.');
   let order;
   try { order = db.createOrder({ planId: Number(b.plan_id), method: b.method, payerPhone: phone, ip: clientIp(req) }); }
   catch (e) { return fail(e.message); }
-  orderLimit.get(clientIp(req)).push(Date.now());
+  noteOrder(req, res);
   redirect(res, '/order/' + encodeURIComponent(order.token));
 });
 route('GET', '/order/:token', (req, res, { params }) => {
-  const order = db.getOrderByToken(decodeURIComponent(params.token));
+  const order = db.getOrderByToken(safeDecode(params.token));
   if (!order) return send(res, 404, V.portal({ error: 'Purchase not found.', plans: db.listPlans(), params: {}, payMethods: P.enabledMethods(db.getSettings()) }));
   send(res, 200, P.orderPage({ order, settings: db.getSettings() }), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 });
 route('GET', '/order/:token/status', (req, res, { params }) => {
-  const o = db.getOrderByToken(decodeURIComponent(params.token));
+  const o = db.getOrderByToken(safeDecode(params.token));
   json(res, o ? 200 : 404, o ? { status: o.status } : { error: 'not found' });
 });
 route('POST', '/order/:token/txn', async (req, res, { params }) => {
-  const token = decodeURIComponent(params.token); const b = await readBody(req);
-  if (limited('txn:' + clientIp(req))) return send(res, 429, 'Too many attempts. Try again in a few minutes.', 'text/plain');
+  const token = safeDecode(params.token); const b = await readBody(req);
+  if (limited('txn:' + deviceId(req, res)) || limited('txnip:' + clientIp(req), 100)) return send(res, 429, 'Too many attempts. Try again in a few minutes.', 'text/plain');
   const r = db.submitTxn(token, b.txn_id);
   if (!r.ok) {
-    failed('txn:' + clientIp(req));
+    failed('txn:' + deviceId(req, res)); failed('txnip:' + clientIp(req));
     const order = db.getOrderByToken(token);
     if (!order) return redirect(res, '/');
+    if (order.status === 'submitted' || order.status === 'approved') return redirect(res, '/order/' + encodeURIComponent(token));  // already sent: just show its status
     return send(res, 400, P.orderPage({ order, settings: db.getSettings(), error: r.error }));
   }
   redirect(res, '/order/' + encodeURIComponent(token));
@@ -131,24 +161,24 @@ route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringif
 }), 'application/manifest+json'));
 
 route('POST', '/redeem', async (req, res) => {
-  const body = await readBody(req); const ip = body.ip || clientIp(req);
-  if (limited(clientIp(req))) return send(res, 429, V.portal({ error: 'Too many attempts. Try again in a few minutes.', plans: db.listPlans(), params: body }));
+  const body = await readBody(req); const ip = clientIp(req);
+  if (guessLimited(req, res)) return send(res, 429, V.portal({ error: 'Too many attempts. Try again in a few minutes.', plans: db.listPlans(), params: body }));
   const r = db.redeem(body.code, { mac: body.mac, ip });
-  if (!r.ok) { failed(clientIp(req)); return send(res, 400, V.portal({ error: r.error, plans: db.listPlans(), params: body })); }
+  if (!r.ok) { guessFailed(req, res); return send(res, 400, V.portal({ error: r.error, plans: db.listPlans(), params: body })); }
   send(res, 200, V.connected({ voucher: r.voucher, firstUse: r.firstUse, dst: /^https?:\/\//.test(body.dst || '') ? body.dst : '', routerLogin: routerLoginForm(body, r.voucher.code) }));
 });
 
 route('GET', '/status', (req, res, { query }) => {
   if (!query.code) return send(res, 200, V.status({}));
-  if (limited(clientIp(req))) return send(res, 429, V.status({ error: 'Too many attempts. Try again later.' }));
+  if (guessLimited(req, res)) return send(res, 429, V.status({ error: 'Too many attempts. Try again later.' }));
   const v = db.getVoucher(query.code);
-  if (!v) failed(clientIp(req));
+  if (!v) guessFailed(req, res);
   send(res, 200, V.status({ voucher: v, code: query.code, error: v ? null : 'Voucher not found.' }));
 });
 
 // Router / integration API (send header X-API-Key)
-const apiAuth = req => API_KEY && req.headers['x-api-key'] && req.headers['x-api-key'].length === API_KEY.length &&
-  crypto.timingSafeEqual(Buffer.from(req.headers['x-api-key']), Buffer.from(API_KEY));
+const sha = v => crypto.createHash('sha256').update(String(v)).digest();
+const apiAuth = req => !!API_KEY && !!req.headers['x-api-key'] && crypto.timingSafeEqual(sha(req.headers['x-api-key']), sha(API_KEY));
 route('POST', '/api/redeem', async (req, res) => {
   if (!apiAuth(req)) return json(res, 401, { ok: false, error: 'Unauthorized' });
   const b = await readBody(req); const r = db.redeem(b.code, { mac: b.mac, ip: b.ip });
@@ -166,7 +196,7 @@ route('GET', '/admin/login', (req, res) => send(res, 200, V.login({})));
 route('POST', '/admin/login', async (req, res) => {
   const { password = '' } = await readBody(req);
   if (limited('admin:' + clientIp(req))) return send(res, 429, V.login({ error: 'Too many attempts. Wait 10 minutes.' }));
-  const a = crypto.createHash('sha256').update(password).digest(), b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
+  const a = sha(password), b = sha(ADMIN_PASSWORD);
   if (!crypto.timingSafeEqual(a, b)) { failed('admin:' + clientIp(req)); return send(res, 401, V.login({ error: 'Wrong password.' })); }
   const exp = Date.now() + 12 * 3600e3;
   redirect(res, '/admin', { 'Set-Cookie': `sid=${encodeURIComponent(sign('admin:' + exp))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${process.env.NODE_ENV === 'production' ? '; Secure' : ''}` });
@@ -183,7 +213,9 @@ route('GET', '/admin/vouchers', (req, res, { query }) => {
 route('POST', '/admin/vouchers/:id/:action', (req, res, { params }) => {
   const act = { revoke: db.revoke, restore: db.restore, reset: db.resetDevice, sold: db.markSold }[params.action];
   if (!act) return send(res, 404, 'Not found');
-  act(Number(params.id)); redirect(res, req.headers.referer || '/admin/vouchers', flashCookie('ok', 'Voucher updated.'));
+  act(Number(params.id));
+  let back = '/admin/vouchers'; try { const r = new URL(req.headers.referer || ''); if (r.host === req.headers.host && r.pathname.startsWith('/admin')) back = r.pathname + r.search; } catch {}
+  redirect(res, back, flashCookie('ok', 'Voucher updated.'));
 }, A);
 route('GET', '/admin/batches', (req, res) => send(res, 200, V.batches({ batches: db.listBatches(), plans: db.listPlans(), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/batches', async (req, res) => {
@@ -199,8 +231,10 @@ route('GET', '/admin/batches/:id/print', (req, res, { params }) => {
 route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   // Optional: load a batch into a MikroTik hotspot as users (username = password = code)
   const rows = db.listVouchers({ batch: Number(params.id), limit: 5000 });
-  const lines = rows.map(v => `/ip hotspot user add name="${v.code}" password="${v.code}" limit-uptime=${v.duration_minutes}m comment="batch ${params.id} ${v.plan_name}"`);
-  send(res, 200, lines.join('\n') + '\n', 'text/plain', { 'Content-Disposition': `attachment; filename="batch-${params.id}.rsc"` });
+  const rsc = t => String(t).replace(/[\\"$]/g, c => '\\' + c).replace(/[\r\n]/g, ' ');
+  const id = Number(params.id) || 0;
+  const lines = rows.map(v => `/ip hotspot user add name="${v.code}" password="${v.code}" limit-uptime=${v.duration_minutes}m comment="${rsc(`batch ${id} ${v.plan_name}`)}"`);
+  send(res, 200, lines.join('\n') + '\n', 'text/plain', { 'Content-Disposition': `attachment; filename="batch-${id}.rsc"` });
 }, A);
 route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/payments/settings', async (req, res) => {
@@ -224,7 +258,7 @@ route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
 route('GET', '/admin/plans', (req, res) => send(res, 200, V.plans({ plans: db.listPlans(true), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/plans', async (req, res) => {
   const b = await readBody(req); const mins = Math.round(Number(b.duration) * Number(b.unit));
-  if (!b.name || !(mins > 0) || !(Number(b.price) >= 0)) return redirect(res, '/admin/plans', flashCookie('error', 'Check the plan details.'));
+  if (!String(b.name || '').trim() || String(b.name).length > 60 || !(mins > 0) || mins > 525600 || !(Number(b.price) >= 0) || Number(b.price) > 1e7) return redirect(res, '/admin/plans', flashCookie('error', 'Check the plan details.'));
   db.createPlan({ name: b.name.trim(), duration_minutes: mins, price: Number(b.price), data_limit_mb: Number(b.data_limit_mb) || null });
   redirect(res, '/admin/plans', flashCookie('ok', `Plan "${b.name}" added.`));
 }, A);
@@ -232,7 +266,7 @@ route('POST', '/admin/plans/:id/toggle', (req, res, { params }) => { db.togglePl
 route('GET', '/admin/export.csv', (req, res, { query }) => {
   const rows = db.listVouchers({ q: query.q, status: query.status, batch: query.batch, limit: 5000 });
   const cols = ['code', 'plan_name', 'price', 'status', 'batch_id', 'device_mac', 'device_ip', 'first_used_at', 'expires_at', 'created_at'];
-  const csv = [cols.join(','), ...rows.map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+  const csv = [cols.join(','), ...rows.map(r => cols.map(c => { let v = String(r[c] ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }).join(','))].join('\n');
   send(res, 200, csv, 'text/csv', { 'Content-Disposition': 'attachment; filename="vouchers.csv"' });
 }, A);
 
@@ -243,11 +277,11 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/static/')) {
       const file = path.join(STATIC, path.normalize(url.pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
-      if (!file.startsWith(STATIC) || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
-      return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
+      if (!file.startsWith(STATIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
+      return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.js':'text/javascript','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
     }
     for (const r of routes) {
-      const m = r.method === req.method && url.pathname.match(r.re);
+      const m = (r.method === req.method || (req.method === 'HEAD' && r.method === 'GET')) && url.pathname.match(r.re);
       if (!m) continue;
       if (r.admin && !isAdmin(req)) return redirect(res, '/admin/login');
       return await r.handler(req, res, { params: m.groups || {}, query: Object.fromEntries(url.searchParams) });

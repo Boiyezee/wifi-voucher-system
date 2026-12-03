@@ -34,6 +34,7 @@ ADMIN_PASSWORD=yourpassword node server.js
 | `PUBLIC_URL` | (auto) | Address the QR code opens, e.g. `https://wifi.bluehub.com`. Defaults to the address the page was loaded from |
 | `CONTACT_PHONE` | `0880220132` | Phone number shown on the voucher page |
 | `CONTACT_PHONE_INTL` | `231880220132` | Same number in international digits (no +), used for the WhatsApp and Call buttons |
+| `ROUTER_LOGIN_HOSTS` | (none) | Extra router addresses the portal may hand the code to (private/local addresses like 10.x and 192.168.x are always allowed). Protects codes from being sent to outside sites |
 | `API_KEY` | (off) | Turns on the router API |
 | `DB_PATH` | `./data/vouchers.db` | Location of the SQLite file |
 | `PORT` | `3000` | |
@@ -74,3 +75,6 @@ Grant the device access for `remaining_seconds`.
 - `public/sw.js`: service worker (installable app + loading screen while the server wakes)
 - `loading.js`: the loading screen
 - `payviews.js`: mobile money purchase pages and the admin Payments page
+
+## Tests
+Run `./tests/run.sh`. It starts a temporary server with an empty database and runs the end-to-end checks (vouchers, device lock, admin, mobile money, security). Nothing touches your real data.

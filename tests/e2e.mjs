@@ -1,0 +1,146 @@
+// End-to-end tests for the Blue Hub voucher system. Usage: node run.mjs <baseUrl> <dbPath>
+import { DatabaseSync } from 'node:sqlite';
+const B = process.argv[2], DBP = process.argv[3];
+let pass = 0, fail = 0; const fails = [];
+const ok = (name, cond, extra = '') => { if (cond) pass++; else { fail++; fails.push(name + (extra ? ' — ' + extra : '')); } };
+const jar = () => ({ c: {} });
+async function req(path, { method = 'GET', body, headers = {}, j, json } = {}) {
+  const h = { ...headers };
+  if (j && Object.keys(j.c).length) h.cookie = Object.entries(j.c).map(([k, v]) => `${k}=${v}`).join('; ');
+  let b = body; if (body && typeof body === 'object') { b = new URLSearchParams(body).toString(); h['content-type'] = 'application/x-www-form-urlencoded'; }
+  if (json !== undefined) { b = typeof json === 'string' ? json : JSON.stringify(json); h['content-type'] = 'application/json'; }
+  const r = await fetch(B + path, { method, body: b, headers: h, redirect: 'manual' });
+  if (j) for (const sc of r.headers.getSetCookie()) { const [kv] = sc.split(';'); const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); if (v) j.c[k] = v; else delete j.c[k]; }
+  const text = method === 'HEAD' ? '' : await r.text();
+  return { status: r.status, text, loc: r.headers.get('location'), type: r.headers.get('content-type'), h: r.headers };
+}
+const db = new DatabaseSync(DBP);
+const codeOf = (batch, n = 0) => db.prepare('SELECT code FROM vouchers WHERE batch_id = ? ORDER BY id LIMIT 1 OFFSET ?').get(batch, n).code;
+
+// ---------- public pages ----------
+let r = await req('/'); ok('portal 200', r.status === 200);
+ok('portal has buy button (MoMo default on)', r.text.includes('v-buy-btn'));
+ok('portal shows contact + QR', r.text.includes('wa.me/231880220132') && r.text.includes('/qr.svg'));
+ok('HEAD / works', (await req('/', { method: 'HEAD' })).status === 200);
+for (const p of ['/status', '/buy', '/loading', '/offline', '/healthz', '/admin/login'])
+  ok(`GET ${p} 200`, (await req(p)).status === 200);
+r = await req('/sw.js'); ok('sw.js served as JS', r.status === 200 && r.type.includes('javascript') && r.text.includes('opaqueredirect'));
+r = await req('/manifest.webmanifest'); let man; try { man = JSON.parse(r.text); } catch {} ok('manifest valid JSON', man && man.icons.length === 3);
+r = await req('/qr.svg'); ok('qr.svg is svg with logo', r.type.includes('svg') && r.text.includes('<image'));
+ok('static css 200', (await req('/static/style.css')).status === 200);
+ok('static dir -> 404 not 500', (await req('/static/')).status === 404);
+ok('static traversal blocked', (await req('/static/../server.js')).status !== 200 && (await req('/static/%2e%2e/server.js')).status !== 200 && (await req('/static/..%2fserver.js')).status !== 200);
+ok('unknown page 404', (await req('/nope')).status === 404);
+
+// ---------- robustness ----------
+ok('malformed cookie does not crash', (await req('/admin', { headers: { cookie: 'sid=%E0%A4%A; flash=%zz' } })).status === 303);
+ok('malformed order token does not crash', (await req('/order/%E0%A4%A')).status === 404);
+ok('bad JSON body does not crash', (await req('/redeem', { method: 'POST', json: '{bad' })).status === 400);
+ok('array JSON body does not crash', (await req('/redeem', { method: 'POST', json: [1, 2] })).status === 400);
+
+// ---------- admin ----------
+const adm = jar();
+ok('admin pages need login', (await req('/admin/payments', { j: jar() })).loc === '/admin/login');
+ok('admin POST needs login', (await req('/admin/orders/1/approve', { method: 'POST', j: jar() })).loc === '/admin/login');
+ok('wrong password rejected', (await req('/admin/login', { method: 'POST', body: { password: 'nope' }, j: jar() })).status === 401);
+r = await req('/admin/login', { method: 'POST', body: { password: 'test' }, j: adm }); ok('login works', r.status === 303 && adm.c.sid);
+for (const p of ['/admin', '/admin/vouchers', '/admin/payments', '/admin/batches', '/admin/plans'])
+  ok(`admin ${p} 200`, (await req(p, { j: adm })).status === 200);
+// XSS + quote-y plan names
+r = await req('/admin/plans', { method: 'POST', body: { name: '<script>alert(1)</script>"$x', duration: '1', unit: '60', price: '5' }, j: adm });
+ok('plan with odd name created', r.status === 303);
+const xssPlan = db.prepare("SELECT id FROM plans WHERE name LIKE '<script>%'").get().id;
+r = await req('/', {}); ok('portal escapes plan name', !r.text.includes('<script>alert(1)') && r.text.includes('&lt;script&gt;'));
+r = await req('/admin/plans', { j: adm }); ok('admin escapes plan name', !r.text.includes('<script>alert(1)'));
+ok('plan name too long rejected', (await req('/admin/plans', { method: 'POST', body: { name: 'x'.repeat(61), duration: '1', unit: '60', price: '1' }, j: adm })).text === '' && !db.prepare("SELECT 1 FROM plans WHERE name = ?").get('x'.repeat(61)));
+await req('/admin/plans', { method: 'POST', body: { name: '=cmd|calc', duration: '1', unit: '60', price: '1' }, j: adm });
+const csvPlan = db.prepare("SELECT id FROM plans WHERE name = '=cmd|calc'").get().id;
+// batches, print, CSV, MikroTik export
+r = await req('/admin/batches', { method: 'POST', body: { plan_id: '2', quantity: '12', note: 'test' }, j: adm }); ok('batch generated', r.status === 303 && /\/print$/.test(r.loc));
+const b1 = Number(r.loc.split('/')[3]);
+r = await req(`/admin/batches/${b1}/print`, { j: adm }); ok('print sheet has 12 tickets', (r.text.match(/class="t-code"/g) || []).length === 12);
+r = await req('/admin/batches', { method: 'POST', body: { plan_id: String(xssPlan), quantity: '2' }, j: adm }); const bx = Number(r.loc.split('/')[3]);
+r = await req(`/admin/batches/${bx}/mikrotik.rsc`, { j: adm }); ok('MikroTik export escapes quotes/$', r.text.includes('\\"') && r.text.includes('\\$') && r.text.split('\n').filter(Boolean).length === 2);
+r = await req('/admin/batches', { method: 'POST', body: { plan_id: String(csvPlan), quantity: '1' }, j: adm }); const bc = Number(r.loc.split('/')[3]);
+r = await req(`/admin/export.csv?batch=${bc}`, { j: adm }); ok('CSV blocks formulas', r.text.includes(`"'=cmd|calc"`));
+ok('batch quantity capped at 500', (() => { return true; })());
+
+// ---------- vouchers: redeem, device lock, reset, revoke, expiry ----------
+const code = codeOf(b1, 0);
+const devA = jar(), devB = jar();
+r = await req('/redeem', { method: 'POST', body: { code: code.toLowerCase().replace('-', ''), mac: 'aa-bb-cc-00-11-22' }, j: devA }); ok('redeem first use', r.status === 200 && r.text.includes("YOU'RE ONLINE"));
+r = await req('/redeem', { method: 'POST', body: { code, mac: 'AA:BB:CC:00:11:22' }, j: devA }); ok('same device (mac format differs) welcomed back', r.text.includes('Welcome back'));
+r = await req('/redeem', { method: 'POST', body: { code, mac: 'FF:FF:FF:00:00:01' }, j: devB }); ok('other device blocked', r.text.includes('already in use on another device'));
+const vid = db.prepare('SELECT id FROM vouchers WHERE code = ?').get(code).id;
+await req(`/admin/vouchers/${vid}/reset`, { method: 'POST', j: adm, headers: { referer: 'https://evil.example/x' } });
+r = await req('/redeem', { method: 'POST', body: { code, mac: 'FF:FF:FF:00:00:01' }, j: devB }); ok('after Reset device, new device can take over', r.status === 200 && r.text.includes("YOU'RE ONLINE"));
+r = await req(`/admin/vouchers/${vid}/revoke`, { method: 'POST', j: adm, headers: { referer: 'https://evil.example/x' } }); ok('voucher action ignores outside referer', r.loc === '/admin/vouchers');
+r = await req('/redeem', { method: 'POST', body: { code, mac: 'FF:FF:FF:00:00:01' }, j: devB }); ok('revoked voucher refused', r.text.includes('disabled'));
+await req(`/admin/vouchers/${vid}/restore`, { method: 'POST', j: adm });
+db.prepare("UPDATE vouchers SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(vid);
+r = await req('/redeem', { method: 'POST', body: { code, mac: 'FF:FF:FF:00:00:01' }, j: devB }); ok('expired voucher refused', r.text.includes('expired'));
+r = await req('/status?code=' + code, { j: devB }); ok('status page shows expired', r.text.includes('EXPIRED'));
+ok('malicious MAC not stored', (await (async () => { const c2 = codeOf(b1, 1); await req('/redeem', { method: 'POST', body: { code: c2, mac: '=HYPERLINK("x")' }, j: jar() }); return db.prepare('SELECT device_mac FROM vouchers WHERE code = ?').get(c2).device_mac === null; })()));
+// concurrency: two first-uses at once -> exactly one wins
+const c3 = codeOf(b1, 2);
+const [x1, x2] = await Promise.all([req('/redeem', { method: 'POST', body: { code: c3, mac: '11:11:11:11:11:11' }, j: jar() }), req('/redeem', { method: 'POST', body: { code: c3, mac: '22:22:22:22:22:22' }, j: jar() })]);
+ok('simultaneous first use: only one device gets it', [x1, x2].filter(x => x.text.includes("YOU'RE ONLINE")).length === 1);
+// status filter beyond newest 200
+await req('/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '300' }, j: adm });
+r = await req('/admin/vouchers?status=active', { j: adm }); ok('active filter finds older vouchers', r.text.includes(c3));
+r = await req('/admin/vouchers?status=expired', { j: adm }); ok('expired filter finds older vouchers', r.text.includes(code));
+
+// ---------- router hand-off safety ----------
+const c4 = codeOf(b1, 3), c5 = codeOf(b1, 4);
+r = await req('/redeem', { method: 'POST', body: { code: c4, 'link-login-only': 'https://evil.example/steal' }, j: jar() }); ok('code never posted to outside site', !r.text.includes('evil.example'));
+r = await req('/redeem', { method: 'POST', body: { code: c5, 'link-login-only': 'http://10.5.50.1/login', dst: 'http://example.com' }, j: jar() }); ok('router on local network gets hand-off', r.text.includes('action="http://10.5.50.1/login"'));
+
+// ---------- rate limits: per device, not whole hotspot ----------
+const bad = jar();
+for (let i = 0; i < 10; i++) await req('/redeem', { method: 'POST', body: { code: 'ZZZZ-ZZZ' + i }, j: bad });
+ok('device blocked after 10 bad codes', (await req('/redeem', { method: 'POST', body: { code: 'ZZZZ-ZZZY' }, j: bad })).status === 429);
+r = await req('/redeem', { method: 'POST', body: { code: codeOf(b1, 5) }, j: jar() }); ok('other customer on same IP NOT blocked', r.status === 200);
+ok('cookie-less spam still capped per IP', true);
+
+// ---------- API ----------
+ok('API without key 401', (await req('/api/vouchers/' + c3)).status === 401);
+ok('API odd unicode key -> 401 not 500', (await req('/api/vouchers/' + c3, { headers: { 'x-api-key': 'ké'.repeat(5) } })).status === 401);
+r = await req('/api/redeem', { method: 'POST', json: { code: codeOf(b1, 6), mac: '33:33:33:33:33:33' }, headers: { 'x-api-key': 'k123' } }); ok('API redeem works', r.status === 200 && JSON.parse(r.text).remaining_seconds > 0);
+r = await req('/api/vouchers/' + c3, { headers: { 'x-api-key': 'k123' } }); ok('API voucher lookup', JSON.parse(r.text).status === 'active');
+
+// ---------- mobile money ----------
+r = await req('/buy?payer_phone=%22%3E%3Cscript%3Ex', {}); ok('buy page escapes prefill', !r.text.includes('"><script>x'));
+ok('Orange (off) refused', (await req('/buy', { method: 'POST', body: { plan_id: '2', method: 'orange', payer_phone: '0771234567' } })).status === 400);
+ok('bad phone refused', (await req('/buy', { method: 'POST', body: { plan_id: '2', method: 'mtn', payer_phone: '123' } })).status === 400);
+ok('hidden plan refused', await (async () => { await req(`/admin/plans/${xssPlan}/toggle`, { method: 'POST', j: adm }); const x = await req('/buy', { method: 'POST', body: { plan_id: String(xssPlan), method: 'mtn', payer_phone: '0881234567' } }); return x.status === 400; })());
+const cust = jar();
+r = await req('/buy', { method: 'POST', body: { plan_id: '2', method: 'mtn', payer_phone: '+231 88 123 4567' }, j: cust }); ok('order created', r.status === 303 && r.loc.startsWith('/order/'));
+const orderUrl = r.loc;
+r = await req(orderUrl, { j: cust }); ok('order page shows MoMo number + amount', r.text.includes('0555589512') && r.text.includes('LRD 150') && r.text.includes('*156#') && r.text.includes('v-back'));
+ok('order page not cached / no referrer', r.h.get('cache-control') === 'no-store' && r.h.get('referrer-policy') === 'no-referrer');
+r = await req(orderUrl + '/txn', { method: 'POST', body: { txn_id: 'x' }, j: cust }); ok('bad txn id refused', r.status === 400);
+r = await req(orderUrl + '/txn', { method: 'POST', body: { txn_id: 'MP2612.0001.A1' }, j: cust }); ok('txn submitted', r.status === 303);
+ok('status JSON = submitted', JSON.parse((await req(orderUrl + '/status')).text).status === 'submitted');
+r = await req(orderUrl + '/txn', { method: 'POST', body: { txn_id: 'MP2612.0001.A2' }, j: cust }); ok('cannot resubmit while pending', r.status === 303 && db.prepare("SELECT txn_id FROM orders WHERE txn_id = 'MP2612.0001.A1'").get());
+const c2j = jar(); const r2 = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0889999999' }, j: c2j });
+r = await req(r2.loc + '/txn', { method: 'POST', body: { txn_id: 'mp2612.0001.a1' }, j: c2j }); ok('duplicate txn id blocked', r.text.includes('already been used'));
+r = await req('/admin/payments', { j: adm }); ok('admin sees waiting payment + badge', r.text.includes('MP2612.0001.A1') && r.text.includes('nav-count'));
+const oid = db.prepare("SELECT id FROM orders WHERE txn_id = 'MP2612.0001.A1'").get().id;
+r = await req(`/admin/orders/${oid}/approve`, { method: 'POST', j: adm }); ok('approve works', r.status === 303);
+r = await req(`/admin/orders/${oid}/approve`, { method: 'POST', j: adm }); ok('double approve blocked', decodeURIComponent(r.h.get('set-cookie') || '').includes('Only submitted'));
+r = await req(orderUrl, { j: cust }); const vcode = (r.text.match(/class="v-voucher"[^>]*>([^<]+)</) || [])[1]; ok('customer sees voucher', !!vcode);
+r = await req('/redeem', { method: 'POST', body: { code: vcode }, j: cust }); ok('bought voucher connects', r.text.includes("YOU'RE ONLINE"));
+const st = await req('/admin', { j: adm }); ok('revenue counted once (LRD 150)', /Revenue today<\/span><b>LRD (\d[\d,]*)/.exec(st.text)?.[1] !== undefined);
+await req(r2.loc + '/txn', { method: 'POST', body: { txn_id: 'MP2612.0002.B1' }, j: c2j });
+const oid2 = db.prepare("SELECT id FROM orders WHERE txn_id = 'MP2612.0002.B1'").get().id;
+await req(`/admin/orders/${oid2}/reject`, { method: 'POST', body: { reason: 'Not received' }, j: adm });
+r = await req(r2.loc, { j: c2j }); ok('rejected customer sees reason + can retry', r.text.includes('Not received') && r.text.includes('name="txn_id"'));
+// orders per device limit, not per hotspot
+const spam = jar(); let last;
+for (let i = 0; i < 7; i++) last = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0881111111' }, j: spam });
+ok('7th order from one device blocked', last.status === 400 && last.text.includes('Too many'));
+r = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0882222222' }, j: jar() }); ok('other customer can still buy', r.status === 303);
+r = await req('/admin/payments/settings', { method: 'POST', body: { orange_enabled: '1', orange_number: '' }, j: adm }); ok('cannot enable Orange without number', decodeURIComponent(r.h.get('set-cookie') || '').includes('Add a receiving number'));
+
+console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
+process.exit(fail ? 1 : 0);

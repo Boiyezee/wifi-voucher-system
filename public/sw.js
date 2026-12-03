@@ -5,7 +5,7 @@
 //    response isn't from our app), the cached /loading page is shown. It waits for
 //    the server to wake, then reloads the page the person asked for.
 // Pages are never served from cache: voucher status must always be live.
-const CACHE = 'bluehub-v3';
+const CACHE = 'bluehub-v4';
 const PRECACHE = ['/loading', '/static/logo.png', '/static/icon-192.png', '/static/bg-beach.jpg'];
 const SLOW_MS = 3000;          // wait this long for a normal page before showing the loader
 let warmUntil = 0;             // after the server answers, skip the loader for a while
@@ -18,7 +18,8 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
-const isOurs = res => res && res.headers.get('X-App') === 'bluehub';
+// A redirect from our app arrives as an opaque response (headers hidden): pass it through, don't show the loader
+const isOurs = res => res && (res.type === 'opaqueredirect' || res.headers.get('X-App') === 'bluehub');
 const loader = () => caches.match('/loading').then(r => r || Response.error());
 const markWarm = res => { if (res && res.ok && isOurs(res)) warmUntil = Date.now() + 120000; return res; };
 
