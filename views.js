@@ -40,6 +40,11 @@ ${body}
 <div class="busy" hidden><div class="busy-ring"></div></div>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+// Label each table cell with its column name, so tables can become stacked cards on phones
+document.querySelectorAll('.table-card table').forEach(function(t){
+  var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });
+  t.querySelectorAll('tbody tr').forEach(function(tr){ Array.prototype.forEach.call(tr.children, function(td, i){ if (heads[i]) td.setAttribute('data-label', heads[i]); if (/^[\u2014\-]?$/.test(td.textContent.trim()) && !td.querySelector('form,a,button')) td.classList.add('is-empty'); }); });
+});
 (function(){
   var busy = document.querySelector('.busy'), t;
   function show(){ clearTimeout(t); t = setTimeout(function(){ busy.hidden = false; }, 250); }
@@ -294,7 +299,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   },
 
   print({ batch, rows, portalUrl }) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Batch #${batch.id} vouchers</title>
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Batch #${batch.id} vouchers</title>
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head><body class="print">
 <div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
 <div class="sheet">${rows.map(v => `<div class="ticket">

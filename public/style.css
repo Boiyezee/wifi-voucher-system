@@ -257,3 +257,99 @@ body.admin{background:
   background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);transition:background .15s,transform .1s}
 .v-back:hover{background:rgba(255,255,255,.2)}.v-back:active{transform:translateX(-1px)}
 .v-back:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
+
+/* =========================================================
+   Mobile layout (phones ≤ 700px wide)
+   ========================================================= */
+.grid2>*,.pay-grid>*{min-width:0}
+.bar{min-width:0}
+@media (max-width:700px){
+  /* page frame */
+  .wrap{padding:1rem .85rem 2rem}
+  h1{font-size:1.4rem}
+  .card{padding:1.1rem;border-radius:16px}
+
+  /* admin header: logo + log out on row 1, menu wraps centred on row 2 */
+  .topbar{grid-template-columns:minmax(0,1fr) auto;padding:.55rem .7rem;row-gap:.5rem}
+  .topbar .logo{font-size:.98rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .logo img{width:30px;height:30px}
+  .topbar nav{grid-column:1 / -1;grid-row:2;justify-self:stretch;display:flex;flex-wrap:wrap;justify-content:center;gap:.25rem;border-radius:18px;padding:.3rem}
+  .topbar nav a{padding:.5rem .75rem;font-size:.9rem;min-height:40px;display:inline-flex;align-items:center}
+  .logout-btn{padding:.45rem .8rem;font-size:.85rem;min-height:40px}
+
+  /* dashboard: number tiles two per row, chart fits */
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+  .tile{padding:.8rem .9rem}.tile b{font-size:1.2rem;overflow-wrap:anywhere}
+  .tiles .tile:first-child{grid-column:1 / -1}
+  .bars{gap:3px;height:150px}
+  .bar span{font-size:.58rem}.bar span small{font-size:.5rem}
+  .bar:nth-child(even) span{visibility:hidden}
+
+  /* filters: search full width, then status + buttons */
+  .filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+  .filters input{max-width:none;grid-column:1 / -1}
+  .filters select{max-width:none}
+  .filters .btn{min-height:44px}
+  .filters a.btn{grid-column:1 / -1}
+
+  /* tables become stacked cards: one card per row, each value labelled */
+  .table-card{background:transparent;box-shadow:none;padding:0;overflow:visible}
+  .table-card table,.table-card tbody,.table-card tr,.table-card td{display:block;width:100%}
+  .table-card thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .table-card tr{background:var(--card);border-radius:14px;box-shadow:0 1px 2px rgba(20,33,61,.06),0 4px 14px rgba(20,33,61,.06);padding:.55rem .95rem;margin-bottom:.7rem}
+  .table-card tr.row-pending{box-shadow:0 0 0 2px #fcd34d,0 4px 14px rgba(20,33,61,.08)}
+  .table-card td{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.42rem 0;border-bottom:1px solid var(--line);white-space:normal;text-align:right;background:transparent!important}
+  .table-card td:last-child{border-bottom:0}
+  .table-card td::before{content:attr(data-label);flex:none;text-align:left;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .table-card td:not([data-label])::before,.table-card td[data-label=""]::before{content:none}
+  .table-card td>div{text-align:right}
+  .table-card td[colspan]{justify-content:center;text-align:center}
+  /* action cells: buttons full width */
+  .table-card td.actions,.table-card td.pay-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:.6rem 1.2rem;padding-top:.6rem}
+  .table-card td.actions::before,.table-card td.pay-actions::before{content:none}
+  .pay-actions{min-width:0}
+  .pay-actions form,.reject-form{width:100%}
+  .reject-form input{flex:1;min-width:0}
+  .btn.approve,.btn.reject{min-height:44px}
+
+  /* payments settings stack */
+  .pay-side form.stack{grid-template-columns:1fr}
+  .lead{font-size:.92rem}
+
+  /* customer pages: a little more room at the edges on small phones */
+  .center{padding:1.4rem .8rem 2.2rem;gap:1rem}
+  body.voucher .center{padding:1.6rem .8rem 2.4rem}
+  .v-card{padding:2rem 1.3rem 1.9rem;border-radius:28px}
+  .v-card-wide{max-width:none}
+  .v-back{top:14px;left:14px}
+  .v-voucher{font-size:1.8rem;letter-spacing:.08em}
+  .v-timer{font-size:2rem}
+  .v-prices,.v-contact,.v-app,.v-buy{max-width:none}
+}
+/* very small phones (≤ 360px) */
+@media (max-width:360px){
+  .v-buy-btn{font-size:.86rem;letter-spacing:.03em;gap:.45rem}
+  .v-title{font-size:1.25rem}
+  .v-contact-btns{flex-direction:column}
+  .tiles{grid-template-columns:1fr}
+  .topbar nav a{padding:.45rem .6rem;font-size:.85rem}
+}
+/* printable voucher sheet: 2 per row on a phone screen, always 4 per row on paper */
+@media screen and (max-width:700px){
+  .sheet{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
+  .ticket{padding:10px}.t-code{font-size:1.1rem}
+  .printbar{flex-wrap:wrap;gap:.6rem;padding:.8rem}
+}
+@media print{.sheet{grid-template-columns:repeat(4,1fr)!important}}
+/* mobile card rows, refined: label floats left, value(s) right-aligned and free to wrap */
+@media (max-width:700px){
+  .table-card td{display:block;text-align:right;overflow:hidden}
+  .table-card td::before{float:left;margin:.12rem 1rem 0 0}
+  .table-card td>div{margin-top:.15rem}
+  .table-card td.is-empty{display:none}
+  .table-card td.actions,.table-card td.pay-actions{display:flex;text-align:left}
+  .table-card td[colspan]{display:block;text-align:center}
+  .mm-dot{vertical-align:baseline}
+}
+@media (max-width:360px){ .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:330px){ .tiles{grid-template-columns:1fr} }
