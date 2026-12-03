@@ -31,6 +31,8 @@ ADMIN_PASSWORD=yourpassword node server.js
 | `CURRENCY` | `LRD` | Currency label |
 | `PORTAL_URL` | `wifi.login` | Address printed on tickets |
 | `PUBLIC_URL` | (auto) | Address the QR code opens, e.g. `https://wifi.bluehub.com`. Defaults to the address the page was loaded from |
+| `CONTACT_PHONE` | `0880220132` | Phone number shown on the voucher page |
+| `CONTACT_PHONE_INTL` | `231880220132` | Same number in international digits (no +), used for the WhatsApp and Call buttons |
 | `API_KEY` | (off) | Turns on the router API |
 | `DB_PATH` | `./data/vouchers.db` | Location of the SQLite file |
 | `PORT` | `3000` | |

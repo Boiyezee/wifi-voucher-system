@@ -173,3 +173,12 @@ body.admin{background:
 .logout-btn:active{transform:translateY(1px)}
 .logout-btn:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}
 @media (max-width:700px){.logout-btn{padding:.42rem .85rem;font-size:.85rem}}
+/* contact (WhatsApp / call) */
+.v-contact{width:100%;max-width:340px;margin:0 auto;background:#fff;border-radius:22px;padding:1.1rem 1.4rem 1.3rem;text-align:center;color:#020560;box-shadow:0 6px 20px rgba(2,5,96,.08)}
+.v-contact p{margin:0 0 .85rem;font-size:.9rem;color:#4a4f80}.v-contact p b{color:#020560;letter-spacing:.02em}
+.v-contact-btns{display:flex;gap:.6rem}
+.v-wa,.v-call{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:46px;border-radius:999px;font-weight:700;font-size:.95rem;text-decoration:none;transition:filter .15s,transform .1s}
+.v-wa{background:#25d366;color:#053b1d}
+.v-call{background:#020560;color:#fff}
+.v-wa:hover,.v-call:hover{filter:brightness(1.06)}.v-wa:active,.v-call:active{transform:translateY(1px)}
+.v-wa:focus-visible,.v-call:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
