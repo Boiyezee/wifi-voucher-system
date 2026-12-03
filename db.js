@@ -73,6 +73,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_txn ON orders(method, txn_id) WHERE
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 `);
 
+// Default mobile money settings (used when nothing has been saved yet, e.g. after a
+// restart on hosting without persistent storage). Admin changes override these.
+{
+  const defaults = {
+    mtn_enabled: process.env.PAY_MTN_ENABLED ?? '1',
+    mtn_number: process.env.PAY_MTN_NUMBER ?? '0555589512',
+    mtn_name: process.env.PAY_MTN_NAME ?? 'Blue Hub',
+    orange_enabled: process.env.PAY_ORANGE_ENABLED ?? '0',
+    orange_number: process.env.PAY_ORANGE_NUMBER ?? '',
+    orange_name: process.env.PAY_ORANGE_NAME ?? 'Blue Hub',
+  };
+  const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(defaults)) ins.run(k, v);
+}
+
 // Seed some starter plans on first run
 if (db.prepare('SELECT COUNT(*) AS n FROM plans').get().n === 0) {
   const ins = db.prepare('INSERT INTO plans (name, duration_minutes, price) VALUES (?, ?, ?)');
