@@ -184,3 +184,70 @@ body.admin{background:
 .v-wa:focus-visible,.v-call:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
 /* WhatsApp button: white text on a deeper WhatsApp green (5.3:1 contrast) */
 .v-wa{background:#0e7c46;color:#fff}
+/* ---------- mobile money: customer ---------- */
+.v-buy{width:100%;max-width:340px;margin:0 auto;text-align:center}
+.v-buy-btn{display:flex;align-items:center;justify-content:center;gap:.6rem;min-height:56px;border-radius:999px;background:#fff;color:#020560;
+  font-weight:800;letter-spacing:.05em;text-decoration:none;box-shadow:0 8px 24px rgba(2,5,96,.18);border:2px solid #ffcc00;transition:transform .1s,filter .15s}
+.v-buy-btn:hover{filter:brightness(.98)}.v-buy-btn:active{transform:translateY(1px)}
+.v-buy-btn:focus-visible{outline:3px solid #ffcc00;outline-offset:3px}
+.v-buy p{margin:.55rem 0 0;color:#fff;font-size:.82rem;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+.v-last-order{display:inline-block;margin-top:.4rem;color:#fff;font-size:.82rem;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+.v-last-order[hidden]{display:none}
+.v-card-wide{max-width:400px}
+.v-logo-sm{width:64px;height:64px;margin-bottom:.8rem}
+.v-buyform{display:flex;flex-direction:column;gap:1.1rem;text-align:left;align-items:stretch}
+.v-buyform .v-btn{align-self:center;margin-top:.3rem}
+.v-buyform .v-link{text-align:center;margin:0}
+.v-choice{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:.5rem}
+.v-choice legend,.v-field>span{font-size:.82rem;font-weight:700;letter-spacing:.04em;color:#c9cdf3;margin-bottom:.5rem;padding:0}
+.v-opt{position:relative;display:block;cursor:pointer}
+.v-opt input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.v-opt-body{display:flex;justify-content:space-between;align-items:center;gap:.8rem;padding:.8rem 1rem;border-radius:14px;
+  background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.18);color:#fff;transition:border-color .15s,background .15s}
+.v-opt-body b{color:#ffcc00}.v-opt-body small{color:#aeb3e0;font-weight:600}
+.v-opt input:checked+.v-opt-body{border-color:#ffcc00;background:rgba(255,204,0,.12)}
+.v-opt input:focus-visible+.v-opt-body{outline:3px solid #ffcc00;outline-offset:2px}
+.v-mm{display:inline-flex;align-items:center;gap:.55rem;font-weight:700}
+.v-mm i{width:14px;height:14px;border-radius:50%;display:inline-block;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.v-field{display:flex;flex-direction:column}
+.v-field small{color:#aeb3e0;font-size:.78rem;margin-top:.4rem}
+.v-input-light{text-align:left;font-size:1.1rem;padding:.7rem .2rem}
+.v-ref{margin:0 0 .4rem;color:#aeb3e0;font-size:.85rem;letter-spacing:.04em}.v-ref b{color:#fff;letter-spacing:.08em}
+.v-steps{text-align:left;margin:0 0 1.2rem;padding-left:1.3rem;color:#e6e8ff;font-size:.93rem;line-height:1.5;display:flex;flex-direction:column;gap:.55rem}
+.v-steps b{color:#fff}.v-steps .v-ussd,.v-steps .v-num{color:#ffcc00;font-size:1.05rem;letter-spacing:.03em}
+.v-name{color:#c9cdf3}
+.v-wait{display:flex;flex-direction:column;align-items:center;gap:.6rem;margin:.6rem 0 1rem;color:#e6e8ff}
+.v-wait p{margin:0;line-height:1.5}
+.v-spin{width:46px;height:46px;border-radius:50%;border:4px solid rgba(255,255,255,.18);border-top-color:#ffcc00;animation:busyspin .9s linear infinite}
+.v-voucher{font:800 2.2rem ui-monospace,Menlo,monospace;letter-spacing:.12em;color:#020560;background:#ffcc00;border-radius:16px;padding:.7rem 1rem;margin:.2rem 0 .8rem;user-select:all}
+/* ---------- mobile money: admin ---------- */
+.lead{max-width:760px;margin:-.4rem 0 1.2rem}
+.muted{color:var(--muted)}
+.section-h{display:flex;align-items:center;gap:.5rem;margin:1.2rem 0 .6rem}
+.nav-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:.4rem;border-radius:999px;background:#ffcc00;color:#020560;font-size:.72rem;font-weight:800;line-height:1}
+.row-pending td{background:#fffbea}
+.mm-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:.4rem;vertical-align:middle}
+.pay-status{display:inline-block;padding:.12rem .55rem;border-radius:99px;font-size:.75rem;font-weight:700}
+.pay-status.submitted{background:#fef3c7;color:#92400e}.pay-status.approved{background:#dcfce7;color:#166534}
+.pay-status.rejected{background:#fee2e2;color:#991b1b}.pay-status.awaiting_payment{background:#f1f5f9;color:#64748b}
+.pay-actions{display:flex;flex-direction:column;gap:.5rem;min-width:220px}
+.pay-actions form{margin:0}
+.btn.approve{background:#16a34a;border-color:#16a34a;color:#fff;width:100%}
+.reject-form{display:flex;gap:.4rem}.reject-form input{padding:.45rem .6rem;font-size:.85rem}
+.btn.reject{color:#b91c1c;border-color:#fecaca;white-space:nowrap}
+.pay-set{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem 1rem;margin:0;display:flex;flex-direction:column;gap:.7rem}
+.pay-set legend{font-weight:700;padding:0 .3rem}
+.pay-set label{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;color:var(--muted)}
+.pay-set label.check{flex-direction:row;align-items:center;gap:.5rem;color:var(--ink);font-weight:600}
+.pay-set label.check input{width:auto}
+.v-card .v-buyform{align-items:stretch}
+.pay-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:1.2rem;align-items:start}
+.pay-main{min-width:0}
+.pay-side input{width:100%}
+@media (max-width:1000px){.pay-grid{grid-template-columns:1fr}}
+/* payments page: list full width, settings underneath in two columns */
+.pay-grid{grid-template-columns:1fr}
+.pay-main td{white-space:normal}
+.pay-side form.stack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.pay-side form.stack>button{grid-column:1 / -1;justify-self:start;padding-inline:2rem}
+@media (max-width:760px){.pay-side form.stack{grid-template-columns:1fr}}

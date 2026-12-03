@@ -8,6 +8,8 @@ const db = require('./db');
 const V = require('./views');
 const { qrSvg } = require('./qr');
 const loadingPage = require('./loading');
+const P = require('./payviews');
+V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
@@ -66,7 +68,51 @@ const routes = [];
 const route = (method, pattern, handler, opts = {}) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), handler, ...opts });
 
 // Public captive portal
-route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req) })));
+route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req), payMethods: P.enabledMethods(db.getSettings()) })));
+
+// ---------- mobile money purchases (manual confirmation) ----------
+const orderLimit = new Map();     // max 6 new orders per IP per hour
+function tooManyOrders(ip) { const now = Date.now(); const a = (orderLimit.get(ip) || []).filter(t => now - t < 3600e3); orderLimit.set(ip, a); return a.length >= 6; }
+function normPhone(p) {
+  let d = String(p || '').replace(/[^\d+]/g, '');
+  if (d.startsWith('+231')) d = '0' + d.slice(4); else if (d.startsWith('231') && d.length >= 11) d = '0' + d.slice(3);
+  return /^0\d{8,9}$/.test(d) ? d : null;
+}
+route('GET', '/buy', (req, res) => send(res, 200, P.buyPage({ plans: db.listPlans(), settings: db.getSettings() })));
+route('POST', '/buy', async (req, res) => {
+  const b = await readBody(req); const settings = db.getSettings(); const plans = db.listPlans();
+  const fail = (error) => send(res, 400, P.buyPage({ plans, settings, error, values: b }));
+  if (!P.enabledMethods(settings).includes(b.method)) return fail('Please choose how you will pay.');
+  const phone = normPhone(b.payer_phone);
+  if (!phone) return fail('Please enter a valid Liberian mobile number, e.g. 0881234567.');
+  if (tooManyOrders(clientIp(req))) return fail('Too many purchases started from this device. Please try again later or contact us.');
+  let order;
+  try { order = db.createOrder({ planId: Number(b.plan_id), method: b.method, payerPhone: phone, ip: clientIp(req) }); }
+  catch (e) { return fail(e.message); }
+  orderLimit.get(clientIp(req)).push(Date.now());
+  redirect(res, '/order/' + encodeURIComponent(order.token));
+});
+route('GET', '/order/:token', (req, res, { params }) => {
+  const order = db.getOrderByToken(decodeURIComponent(params.token));
+  if (!order) return send(res, 404, V.portal({ error: 'Purchase not found.', plans: db.listPlans(), params: {}, payMethods: P.enabledMethods(db.getSettings()) }));
+  send(res, 200, P.orderPage({ order, settings: db.getSettings() }), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+});
+route('GET', '/order/:token/status', (req, res, { params }) => {
+  const o = db.getOrderByToken(decodeURIComponent(params.token));
+  json(res, o ? 200 : 404, o ? { status: o.status } : { error: 'not found' });
+});
+route('POST', '/order/:token/txn', async (req, res, { params }) => {
+  const token = decodeURIComponent(params.token); const b = await readBody(req);
+  if (limited('txn:' + clientIp(req))) return send(res, 429, 'Too many attempts. Try again in a few minutes.', 'text/plain');
+  const r = db.submitTxn(token, b.txn_id);
+  if (!r.ok) {
+    failed('txn:' + clientIp(req));
+    const order = db.getOrderByToken(token);
+    if (!order) return redirect(res, '/');
+    return send(res, 400, P.orderPage({ order, settings: db.getSettings(), error: r.error }));
+  }
+  redirect(res, '/order/' + encodeURIComponent(token));
+});
 route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req)), 'image/svg+xml',
   { 'Cache-Control': 'public, max-age=86400', ...(query.download ? { 'Content-Disposition': 'attachment; filename="voucher-page-qr.svg"' } : {}) }));
 route('GET', '/offline', (req, res) => send(res, 200, V.offline()));
@@ -154,6 +200,25 @@ route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   const rows = db.listVouchers({ batch: Number(params.id), limit: 5000 });
   const lines = rows.map(v => `/ip hotspot user add name="${v.code}" password="${v.code}" limit-uptime=${v.duration_minutes}m comment="batch ${params.id} ${v.plan_name}"`);
   send(res, 200, lines.join('\n') + '\n', 'text/plain', { 'Content-Disposition': `attachment; filename="batch-${params.id}.rsc"` });
+}, A);
+route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), A);
+route('POST', '/admin/payments/settings', async (req, res) => {
+  const b = await readBody(req); const out = {};
+  for (const m of ['mtn', 'orange']) {
+    out[`${m}_enabled`] = b[`${m}_enabled`] === '1' ? '1' : '0';
+    out[`${m}_number`] = String(b[`${m}_number`] || '').trim().slice(0, 20);
+    out[`${m}_name`] = String(b[`${m}_name`] || '').trim().slice(0, 60);
+    if (out[`${m}_enabled`] === '1' && !out[`${m}_number`]) return redirect(res, '/admin/payments', flashCookie('error', `Add a receiving number before switching on ${m === 'mtn' ? 'MTN MoMo' : 'Orange Money'}.`));
+  }
+  db.setSettings(out); redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
+}, A);
+route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
+  const b = await readBody(req);
+  try {
+    if (params.action === 'approve') { const o = db.approveOrder(Number(params.id)); return redirect(res, '/admin/payments', flashCookie('ok', `${o.ref} approved. Voucher ${o.voucher_code} is now showing on the customer's screen.`)); }
+    if (params.action === 'reject') { db.rejectOrder(Number(params.id), b.reason); return redirect(res, '/admin/payments', flashCookie('ok', 'Payment rejected. The customer can correct the transaction ID and resubmit.')); }
+    send(res, 404, 'Not found');
+  } catch (e) { redirect(res, '/admin/payments', flashCookie('error', e.message)); }
 }, A);
 route('GET', '/admin/plans', (req, res) => send(res, 200, V.plans({ plans: db.listPlans(true), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/plans', async (req, res) => {

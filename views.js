@@ -28,7 +28,7 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="/static/logo.png" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
-<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>` : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
@@ -58,9 +58,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY,
+  esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY, CONTACT_LOCAL, CONTACT_INTL, layout, badge,
+  pendingCount: () => 0,          // replaced by server.js with the live count of payments waiting for review
 
-  portal({ error, plans, params, publicUrl }) {
+  portal({ error, plans, params, publicUrl, payMethods = [] }) {
     const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-login-only', 'link-orig']
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
@@ -78,9 +79,18 @@ const views = {
     <button class="v-btn">ENTER</button>
   </form>
 </div>
+${payMethods.length ? `<div class="v-buy">
+  <a class="v-buy-btn" href="/buy">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 7h6M12 17h.01"/></svg>
+    BUY WITH MOBILE MONEY
+  </a>
+  <p>${payMethods.map(m => m === 'mtn' ? 'MTN MoMo' : 'Orange Money').join(' · ')}</p>
+  <a class="v-last-order" href="#" hidden>View my last purchase</a>
+</div>
+<script>try{var t=localStorage.getItem('bh_last_order');if(t){var a=document.querySelector('.v-last-order');a.href='/order/'+encodeURIComponent(t);a.hidden=false;}}catch(e){}</script>` : ''}
 ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
   `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
-  <p>Buy a voucher from our attendant.</p></div>` : ''}
+  <p>${payMethods.length ? 'Pay with mobile money above, or buy' : 'Buy'} a voucher from our attendant.</p></div>` : ''}
 <div class="v-contact">
   <p>Need a voucher or help? Contact us on <b>${esc(CONTACT_LOCAL)}</b></p>
   <div class="v-contact-btns">

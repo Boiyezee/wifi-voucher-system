@@ -13,6 +13,7 @@ A standalone hotspot voucher system. Customers enter a code on a captive-portal 
 - **Voucher list**: search by code or MAC, filter by status, disable or restore a voucher, reset its device (when a customer changes phone), and export to CSV
 - **Security**: signed admin session cookies, a limit of 10 failed code attempts per 10 minutes per IP, and a login limit
 - **Install as an app + QR code**: the voucher page can be added to a phone's home screen (Android/Chrome shows an Install button; iPhone shows Add to Home Screen steps), and shows a QR code that opens the page
+- **Mobile money (MTN MoMo & Orange Money)**: customers tap "Buy with mobile money", pick a plan, send the money by USSD (*156# / *144#) and enter the transaction ID. You check it against your SMS on the admin **Payments** page and approve; their voucher appears on their screen. Receiving numbers are set on that page. Each transaction ID can only be used once. (Manual confirmation for now; built so automatic MTN/Orange API payments can be added once you have merchant API access.)
 - **Loading screen**: for anyone who has opened the page before (or installed the app), a Blue Hub loading screen replaces Render's "waking up" page while the free server starts, then opens the page automatically. Buttons and links show a small spinner while the next page loads.
 - **Router API** for integrations (see below)
 
@@ -72,3 +73,4 @@ Grant the device access for `remaining_seconds`.
 - `qr.js` + `vendor/qrcode/`: QR code generator (MIT, see its LICENSE)
 - `public/sw.js`: service worker (installable app + loading screen while the server wakes)
 - `loading.js`: the loading screen
+- `payviews.js`: mobile money purchase pages and the admin Payments page

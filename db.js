@@ -45,6 +45,32 @@ CREATE TABLE IF NOT EXISTS vouchers (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_vouchers_batch ON vouchers(batch_id);
+
+-- Key/value settings editable from the admin (e.g. mobile money receiving numbers)
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+
+-- Mobile money purchases. Manual flow: customer sends money by USSD, submits the
+-- transaction ID, an admin checks it against their SMS and approves.
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,          -- secret, in the customer's order link
+  ref TEXT NOT NULL UNIQUE,            -- short reference shown to customer + admin
+  plan_id INTEGER NOT NULL REFERENCES plans(id),
+  plan_name TEXT NOT NULL,
+  amount REAL NOT NULL,
+  method TEXT NOT NULL,                -- 'mtn' | 'orange'
+  payer_phone TEXT NOT NULL,
+  txn_id TEXT,
+  status TEXT NOT NULL DEFAULT 'awaiting_payment',  -- awaiting_payment | submitted | approved | rejected
+  reject_reason TEXT,
+  voucher_id INTEGER REFERENCES vouchers(id),
+  ip TEXT,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT,
+  decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_txn ON orders(method, txn_id) WHERE txn_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 `);
 
 // Seed some starter plans on first run
@@ -169,6 +195,78 @@ const api = {
   restore(id) { db.prepare('UPDATE vouchers SET revoked = 0 WHERE id = ?').run(id); },
   markSold(id) { db.prepare('UPDATE vouchers SET sold = 1, sold_at = ? WHERE id = ? AND sold = 0').run(nowIso(), id); },
   resetDevice(id) { db.prepare('UPDATE vouchers SET device_mac = NULL, device_ip = NULL WHERE id = ?').run(id); },
+
+  // ---------- settings ----------
+  getSettings() {
+    const out = {}; for (const r of db.prepare('SELECT key, value FROM settings').all()) out[r.key] = r.value; return out;
+  },
+  setSettings(obj) {
+    const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    for (const [k, v] of Object.entries(obj)) up.run(k, v == null ? '' : String(v));
+  },
+
+  // ---------- mobile money orders ----------
+  createOrder({ planId, method, payerPhone, ip }) {
+    const plan = api.getPlan(planId);
+    if (!plan || !plan.active) throw new Error('Please choose a plan.');
+    const token = crypto.randomBytes(18).toString('base64url');
+    let ref;
+    for (;;) {                                   // e.g. BH-7K3Q9
+      ref = 'BH-' + Array.from({ length: 5 }, () => ALPHABET[crypto.randomInt(ALPHABET.length)]).join('');
+      if (!db.prepare('SELECT 1 FROM orders WHERE ref = ?').get(ref)) break;
+    }
+    db.prepare(`INSERT INTO orders (token, ref, plan_id, plan_name, amount, method, payer_phone, ip, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(token, ref, plan.id, plan.name, plan.price, method, payerPhone, ip || null, nowIso());
+    return api.getOrderByToken(token);
+  },
+  getOrderByToken(token) {
+    if (!token || typeof token !== 'string' || token.length > 64) return null;
+    const o = db.prepare(`SELECT o.*, v.code AS voucher_code FROM orders o LEFT JOIN vouchers v ON v.id = o.voucher_id
+                          WHERE o.token = ?`).get(token);
+    return o || null;
+  },
+  getOrder(id) {
+    return db.prepare(`SELECT o.*, v.code AS voucher_code FROM orders o LEFT JOIN vouchers v ON v.id = o.voucher_id WHERE o.id = ?`).get(id) || null;
+  },
+  submitTxn(token, txnId) {
+    const o = api.getOrderByToken(token);
+    if (!o) return { ok: false, error: 'Order not found.' };
+    if (o.status !== 'awaiting_payment' && o.status !== 'rejected') return { ok: false, error: 'This payment has already been submitted.' };
+    const clean = String(txnId || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z0-9.\-]{4,40}$/.test(clean)) return { ok: false, error: 'Please enter the transaction ID exactly as it appears in your SMS.' };
+    const dup = db.prepare('SELECT ref FROM orders WHERE method = ? AND txn_id = ? AND id != ?').get(o.method, clean, o.id);
+    if (dup) return { ok: false, error: 'That transaction ID has already been used for another order.' };
+    db.prepare(`UPDATE orders SET txn_id = ?, status = 'submitted', submitted_at = ?, reject_reason = NULL WHERE id = ?`)
+      .run(clean, nowIso(), o.id);
+    return { ok: true };
+  },
+  listOrders({ status, limit = 200 } = {}) {
+    const where = status ? 'WHERE o.status = ?' : '';
+    return db.prepare(`SELECT o.*, v.code AS voucher_code FROM orders o LEFT JOIN vouchers v ON v.id = o.voucher_id
+      ${where} ORDER BY CASE o.status WHEN 'submitted' THEN 0 ELSE 1 END, o.id DESC LIMIT ${Math.min(limit, 1000)}`)
+      .all(...(status ? [status] : []));
+  },
+  pendingOrderCount() { return db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status = 'submitted'`).get().n; },
+  /** Approve: create a fresh voucher for the plan, mark it sold, attach it to the order. */
+  approveOrder(id) {
+    db.exec('BEGIN');
+    try {
+      const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+      if (!o) throw new Error('Order not found');
+      if (o.status !== 'submitted') throw new Error('Only submitted payments can be approved');
+      const ins = db.prepare('INSERT OR IGNORE INTO vouchers (code, plan_id, sold, sold_at) VALUES (?, ?, 1, ?)');
+      let res; do { res = ins.run(randomCode(), o.plan_id, nowIso()); } while (!res.changes);
+      db.prepare(`UPDATE orders SET status = 'approved', voucher_id = ?, decided_at = ? WHERE id = ?`).run(res.lastInsertRowid, nowIso(), id);
+      db.exec('COMMIT');
+      return api.getOrder(id);
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  },
+  rejectOrder(id, reason) {
+    const r = db.prepare(`UPDATE orders SET status = 'rejected', reject_reason = ?, decided_at = ? WHERE id = ? AND status = 'submitted'`)
+      .run(String(reason || '').slice(0, 200) || 'Payment could not be confirmed.', nowIso(), id);
+    if (!r.changes) throw new Error('Only submitted payments can be rejected');
+  },
 
   stats() {
     const all = db.prepare('SELECT v.*, p.price FROM vouchers v JOIN plans p ON p.id = v.plan_id').all().map(decorate);
