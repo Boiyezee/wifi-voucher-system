@@ -251,3 +251,9 @@ body.admin{background:
 .pay-side form.stack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
 .pay-side form.stack>button{grid-column:1 / -1;justify-self:start;padding-inline:2rem}
 @media (max-width:760px){.pay-side form.stack{grid-template-columns:1fr}}
+/* back button on purchase screens */
+.v-card{position:relative}
+.v-back{position:absolute;top:18px;left:18px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;text-decoration:none;
+  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);transition:background .15s,transform .1s}
+.v-back:hover{background:rgba(255,255,255,.2)}.v-back:active{transform:translateX(-1px)}
+.v-back:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}

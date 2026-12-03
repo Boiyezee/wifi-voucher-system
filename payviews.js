@@ -28,6 +28,7 @@ function buyPage({ plans, settings, error, values = {} }) {
   const selMethod = values.method && methods.includes(values.method) ? values.method : methods[0];
   return layout('Buy a voucher', `
 <div class="v-card v-card-wide">
+  <a class="v-back" href="/" aria-label="Back to sign in" title="Back to sign in"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
   ${logo}
   <h1 class="v-title">BUY A VOUCHER</h1>
   <p class="v-sub">Pay with mobile money and get your code on this screen.</p>
@@ -62,7 +63,13 @@ function orderPage({ order, settings, error }) {
   const num = (settings[`${order.method}_number`] || '').trim();
   const name = (settings[`${order.method}_name`] || '').trim();
   const remember = `<script>try{localStorage.setItem('bh_last_order', ${JSON.stringify(order.token)})}catch(e){}</script>`;
-  const head = `${logo}<p class="v-ref">Reference <b>${esc(order.ref)}</b></p>`;
+  // Back: while unpaid, return to the buy form with the same choices filled in; otherwise to sign-in
+  const backHref = order.status === 'awaiting_payment'
+    ? `/buy?${new URLSearchParams({ plan_id: String(order.plan_id), method: order.method, payer_phone: order.payer_phone })}`
+    : '/';
+  const backLabel = order.status === 'awaiting_payment' ? 'Back to change plan or number' : 'Back to sign in';
+  const back = `<a class="v-back" href="${esc(backHref)}" aria-label="${backLabel}" title="${backLabel}"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>`;
+  const head = `${back}${logo}<p class="v-ref">Reference <b>${esc(order.ref)}</b></p>`;
   const summary = `<p class="v-sub"><b>${esc(order.plan_name)}</b> · ${money(order.amount)} · ${m.name}</p>`;
   const help = `<a class="v-link" href="${waHelp(order)}" target="_blank" rel="noopener">Need help? WhatsApp us</a>`;
   const txnForm = (label) => `

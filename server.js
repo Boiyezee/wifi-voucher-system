@@ -78,7 +78,8 @@ function normPhone(p) {
   if (d.startsWith('+231')) d = '0' + d.slice(4); else if (d.startsWith('231') && d.length >= 11) d = '0' + d.slice(3);
   return /^0\d{8,9}$/.test(d) ? d : null;
 }
-route('GET', '/buy', (req, res) => send(res, 200, P.buyPage({ plans: db.listPlans(), settings: db.getSettings() })));
+route('GET', '/buy', (req, res, { query }) => send(res, 200, P.buyPage({ plans: db.listPlans(), settings: db.getSettings(),
+  values: { plan_id: query.plan_id, method: query.method, payer_phone: String(query.payer_phone || '').slice(0, 16) } })));
 route('POST', '/buy', async (req, res) => {
   const b = await readBody(req); const settings = db.getSettings(); const plans = db.listPlans();
   const fail = (error) => send(res, 400, P.buyPage({ plans, settings, error, values: b }));
