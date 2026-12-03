@@ -12,6 +12,9 @@ const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' 
   : m % 10080 === 0 ? `${m / 10080} week${m > 10080 ? 's' : ''}`
   : m % 1440 === 0 ? `${m / 1440} day${m > 1440 ? 's' : ''}`
   : m % 60 === 0 ? `${m / 60} hour${m > 60 ? 's' : ''}` : `${m} min`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// '2026-11-20' -> 'Nov 20' (or 'Nov 20, 2026' with full=true)
+const dayLabel = (iso, full = false) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}${full ? `, ${iso.slice(0, 4)}` : ''}`;
 const fmtDate = iso => iso ? new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const fmtRemaining = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 
@@ -212,7 +215,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <div class="grid2">
   <section class="card">
     <h2>Revenue, last 14 days</h2>
-    <div class="bars">${stats.days.map(d => `<div class="bar" title="${d.day}: ${money(d.revenue)}"><i style="height:${(d.revenue / max * 100).toFixed(1)}%"></i><span>${d.day.slice(8)}</span></div>`).join('')}</div>
+    <div class="bars">${stats.days.map(d => `<div class="bar" title="${dayLabel(d.day, true)}: ${money(d.revenue)}"><i style="height:${(d.revenue / max * 100).toFixed(1)}%"></i><span><small>${dayLabel(d.day).split(' ')[0]}</small>${dayLabel(d.day).split(' ')[1]}</span></div>`).join('')}</div>
   </section>
   <section class="card">
     <h2>Generate vouchers</h2>

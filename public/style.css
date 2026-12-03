@@ -39,7 +39,7 @@ button.link{background:none;border:0;color:var(--brand);cursor:pointer;font:inhe
 .row{display:flex;gap:.5rem}
 .bars{display:flex;align-items:flex-end;gap:6px;height:180px}
 .bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
-.bar i{display:block;width:100%;background:var(--brand);border-radius:4px 4px 0 0;min-height:2px}.bar span{font-size:.7rem;color:var(--muted)}
+.bar i{display:block;width:100%;background:var(--brand);border-radius:4px 4px 0 0;min-height:2px}.bar span{font-size:.7rem;color:var(--muted);display:flex;flex-direction:column;align-items:center;line-height:1.15;white-space:nowrap}.bar span small{font-size:.62rem;text-transform:uppercase;letter-spacing:.03em}
 .filters{display:flex;gap:.5rem;margin-bottom:1rem;flex-wrap:wrap}.filters input{max-width:260px}.filters select{max-width:170px}
 .table-card{padding:0;overflow:auto}
 table{width:100%;border-collapse:collapse}th,td{padding:.65rem .9rem;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
