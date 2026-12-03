@@ -182,3 +182,5 @@ body.admin{background:
 .v-call{background:#020560;color:#fff}
 .v-wa:hover,.v-call:hover{filter:brightness(1.06)}.v-wa:active,.v-call:active{transform:translateY(1px)}
 .v-wa:focus-visible,.v-call:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
+/* WhatsApp button: white text on a deeper WhatsApp green (5.3:1 contrast) */
+.v-wa{background:#0e7c46;color:#fff}
