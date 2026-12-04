@@ -4,11 +4,13 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 
+const tenant = require('./tenant');
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'vouchers.db');
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-const db = new DatabaseSync(DB_PATH);
+const DATA_DIR = path.dirname(DB_PATH);
+const TENANT_DIR = path.join(DATA_DIR, 'tenants');
+fs.mkdirSync(TENANT_DIR, { recursive: true });
 
-db.exec(`
+const SCHEMA = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
@@ -81,30 +83,56 @@ CREATE TABLE IF NOT EXISTS announcements (
   expires_at TEXT,                        -- NULL = until ended
   ended_at TEXT
 );
-`);
 
-// Default mobile money settings (used when nothing has been saved yet, e.g. after a
-// restart on hosting without persistent storage). Admin changes override these.
-{
-  const defaults = {
-    mtn_enabled: process.env.PAY_MTN_ENABLED ?? '1',
-    mtn_number: process.env.PAY_MTN_NUMBER ?? '0555589512',
-    mtn_name: process.env.PAY_MTN_NAME ?? 'Blue Hub',
-    orange_enabled: process.env.PAY_ORANGE_ENABLED ?? '0',
-    orange_number: process.env.PAY_ORANGE_NUMBER ?? '',
-    orange_name: process.env.PAY_ORANGE_NAME ?? 'Blue Hub',
-  };
-  const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-  for (const [k, v] of Object.entries(defaults)) ins.run(k, v);
+-- Uploaded logo / background (Branding page)
+CREATE TABLE IF NOT EXISTS assets (
+  name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
+`;
+
+function init(conn, settingDefaults) {
+  conn.exec(SCHEMA);
+  // Default settings, used when nothing has been saved yet. Admin changes override these.
+  const ins = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(settingDefaults)) ins.run(k, v);
+  // Starter plans on first run
+  if (conn.prepare('SELECT COUNT(*) AS n FROM plans').get().n === 0) {
+    const p = conn.prepare('INSERT INTO plans (name, duration_minutes, price) VALUES (?, ?, ?)');
+    p.run('8 Hours', 480, 100); p.run('24 Hours', 1440, 150); p.run('48 Hours', 2880, 250);
+  }
+  return conn;
 }
 
-// Seed some starter plans on first run
-if (db.prepare('SELECT COUNT(*) AS n FROM plans').get().n === 0) {
-  const ins = db.prepare('INSERT INTO plans (name, duration_minutes, price) VALUES (?, ?, ?)');
-  ins.run('8 Hours', 480, 100);
-  ins.run('24 Hours', 1440, 150);
-  ins.run('48 Hours', 2880, 250);
+// Blue Hub (main site): mobile money defaults can be preset with env variables
+const mainConn = init(new DatabaseSync(DB_PATH), {
+  mtn_enabled: process.env.PAY_MTN_ENABLED ?? '1',
+  mtn_number: process.env.PAY_MTN_NUMBER ?? '0555589512',
+  mtn_name: process.env.PAY_MTN_NAME ?? 'Blue Hub',
+  orange_enabled: process.env.PAY_ORANGE_ENABLED ?? '0',
+  orange_number: process.env.PAY_ORANGE_NUMBER ?? '',
+  orange_name: process.env.PAY_ORANGE_NAME ?? 'Blue Hub',
+});
+
+// Client sites: one file each, opened on first use
+const conns = new Map();
+const tenantFile = slug => path.join(TENANT_DIR, slug + '.db');
+function connFor(t) {
+  if (t.main) return mainConn;
+  let c = conns.get(t.slug);
+  if (!c) {
+    const biz = (t.record && t.record.business) || '';
+    c = init(new DatabaseSync(tenantFile(t.slug)), { mtn_enabled: '0', mtn_number: '', mtn_name: biz, orange_enabled: '0', orange_number: '', orange_name: biz });
+    conns.set(t.slug, c);
+  }
+  return c;
 }
+function closeTenant(slug) { const c = conns.get(slug); if (c) { try { c.close(); } catch {} conns.delete(slug); } }
+function deleteTenantData(slug) {
+  closeTenant(slug);
+  for (const ext of ['', '-wal', '-shm']) { try { fs.unlinkSync(tenantFile(slug) + ext); } catch {} }
+}
+
+// `db` always points at the current request's site database
+const db = new Proxy({}, { get(_, k) { const c = connFor(tenant.ctx()); const v = c[k]; return typeof v === 'function' ? v.bind(c) : v; } });
 
 // Unambiguous alphabet (no 0/O, 1/I/L)
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -135,7 +163,7 @@ function decorate(v) {
 }
 
 const api = {
-  db,
+  db, DATA_DIR, closeTenant, deleteTenantData,
   normalizeCode,
 
   listPlans(all = false) {

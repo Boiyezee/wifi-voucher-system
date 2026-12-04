@@ -5,9 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const db = require('./db');
-
-db.db.exec(`CREATE TABLE IF NOT EXISTS assets (
-  name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL)`);
+const tenant = require('./tenant');
 
 const ENV_DEFAULTS = {
   name: process.env.BRAND_NAME || 'Blue Hub',
@@ -32,24 +30,38 @@ const ASSETS = {
 const LOGO_SET = ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'qr-logo.png'];
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const listeners = [];
-let current;
+// Each site's branding is cached until it changes
+const cache = new Map();
+
+// Defaults: Blue Hub uses the env variables; a client site starts from its sign-up details
+function defaultsFor(t) {
+  if (t.main) return ENV_DEFAULTS;
+  const r = t.record || {};
+  const intl = String(r.phone || '').replace(/\D/g, '').replace(/^0/, '231');
+  return { name: r.business || 'WiFi', currency: 'LRD', contact_local: r.phone || '', contact_intl: intl, primary: ORIGINAL.primary, accent: ORIGINAL.accent };
+}
 
 function load() {
+  const t = tenant.ctx(); const D = defaultsFor(t);
   const s = db.getSettings();
+  const colours = tenant.has('custom_colours');
   const pick = (k, d) => (s['brand_' + k] != null && s['brand_' + k] !== '' ? s['brand_' + k] : d);
-  current = {
-    name: pick('name', ENV_DEFAULTS.name),
-    currency: pick('currency', ENV_DEFAULTS.currency),
-    contact_local: pick('contact_local', ENV_DEFAULTS.contact_local),
-    contact_intl: pick('contact_intl', ENV_DEFAULTS.contact_intl),
-    primary: HEX.test(pick('primary', '')) ? pick('primary').toLowerCase() : ENV_DEFAULTS.primary.toLowerCase(),
-    accent: HEX.test(pick('accent', '')) ? pick('accent').toLowerCase() : ENV_DEFAULTS.accent.toLowerCase(),
-    assetsVersion: s.brand_assets_version || '0',
+  const current = {
+    name: pick('name', D.name),
+    currency: pick('currency', D.currency),
+    contact_local: pick('contact_local', D.contact_local),
+    contact_intl: pick('contact_intl', D.contact_intl),
+    primary: colours && HEX.test(pick('primary', '')) ? pick('primary').toLowerCase() : D.primary.toLowerCase(),
+    accent: colours && HEX.test(pick('accent', '')) ? pick('accent').toLowerCase() : D.accent.toLowerCase(),
+    assetsVersion: (s.brand_assets_version || '0') + (tenant.has('custom_logo') ? '' : 'd'),
   };
   current.version = crypto.createHash('md5').update(JSON.stringify(current)).digest('hex').slice(0, 8);
+  cache.set(t.slug, { current, css: null, featKey: featKey() });
   return current;
 }
+const featKey = () => (tenant.has('custom_colours') ? 'c' : '') + (tenant.has('custom_logo') ? 'l' : '');
+function state() { const e = cache.get(tenant.slug()); if (e && e.featKey === featKey()) return e; load(); return cache.get(tenant.slug()); }
+const get = () => state().current;
 
 // ---------- colour helpers ----------
 const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -84,10 +96,9 @@ function checkColours(primary, accent) {
 const PRIMARY_TINTS = { '#1a3fb0': [.74, .40], '#1b3f86': [.66, .32], '#aeb3e0': [.5, .78], '#b9bde8': [.55, .82], '#c9cdf3': [.6, .87], '#c9d0f5': [.6, .87],
   '#e6e8ff': [.8, .95], '#8a8db8': [.3, .63], '#6b6f99': [.2, .51], '#4a4f80': [.27, .40], '#1d2470': [.6, .28], '#33407a': [.4, .34] };
 const ACCENT_TINTS = { '#ffe27a': [1, .74], '#c99a00': [1, .39] };
-let cssCache = { key: '', css: '' };
 function themedCss() {
-  const b = current; const key = b.primary + b.accent + b.assetsVersion;
-  if (cssCache.key === key) return cssCache.css;
+  const st = state(); if (st.css) return st.css;
+  const b = st.current;
   let css = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
   css = css.replace(/url\("\/static\/bg-beach\.jpg"\)/g, `url("/brand/bg.jpg?v=${b.assetsVersion}")`);
   if (b.primary !== ORIGINAL.primary || b.accent !== ORIGINAL.accent) {
@@ -101,16 +112,18 @@ function themedCss() {
       .replace(/rgba\(\s*255\s*,\s*204\s*,\s*0\s*,/g, `rgba(${ar},${ag},${ab},`)
       .replace(/%23020560/g, '%23' + b.primary.slice(1));          // colours inside inline SVG data URLs
   }
-  cssCache = { key, css };
+  st.css = css;
   return css;
 }
 
 // ---------- images ----------
 function getAsset(name) {
   const meta = ASSETS[name]; if (!meta) return null;
-  const row = db.db.prepare('SELECT mime, data FROM assets WHERE name = ?').get(name);
+  const row = tenant.has('custom_logo') ? db.db.prepare('SELECT mime, data FROM assets WHERE name = ?').get(name) : null;
   if (row) return { mime: row.mime, data: Buffer.from(row.data) };
-  const file = path.join(__dirname, 'public', meta.file);
+  // Built-in images: Blue Hub's own for the main site, a neutral WiFi logo for client sites
+  const generic = !tenant.ctx().main && LOGO_SET.includes(name);
+  const file = path.join(__dirname, 'public', generic ? 'generic' : '', meta.file);
   return fs.existsSync(file) ? { mime: meta.mime, data: fs.readFileSync(file) } : null;
 }
 const isPng = b => b.length > 8 && b.readUInt32BE(0) === 0x89504e47;
@@ -141,7 +154,7 @@ function resetImages(which) {
   const del = db.db.prepare('DELETE FROM assets WHERE name = ?'); for (const n of names) del.run(n);
   bumpAssets(); refresh();
 }
-const hasCustom = name => !!db.db.prepare('SELECT 1 FROM assets WHERE name = ?').get(name);
+const hasCustom = name => tenant.has('custom_logo') && !!db.db.prepare('SELECT 1 FROM assets WHERE name = ?').get(name);
 
 // ---------- settings ----------
 function saveSettings({ name, currency, contact_local, contact_intl, primary, accent }) {
@@ -161,12 +174,11 @@ function resetSettings() {
   refresh();
 }
 
-function refresh() { load(); for (const fn of listeners) fn(current); return current; }
-const onChange = fn => listeners.push(fn);
+function refresh() { return load(); }
+const forget = slug => cache.delete(slug);       // after a client's details or plan change
 
-load();
 module.exports = {
-  get: () => current, refresh, onChange, themedCss, getAsset, saveLogoSet, saveBackground, resetImages, hasCustom,
+  get, refresh, forget, defaultsFor, themedCss, getAsset, saveLogoSet, saveBackground, resetImages, hasCustom,
   saveSettings, resetSettings, checkColours, contrast, ENV_DEFAULTS, ASSETS,
-  url: name => `/brand/${name}?v=${current.assetsVersion}`,
+  url: name => `/brand/${name}?v=${get().assetsVersion}`,
 };

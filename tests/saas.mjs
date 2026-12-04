@@ -1,0 +1,150 @@
+// Control Panel + client sites tests. Usage: node saas.mjs <baseUrl> <dbPath>
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+const B = process.argv[2], DBP = process.argv[3], DIR = path.dirname(DBP);
+let pass = 0, fail = 0; const fails = [];
+const ok = (name, cond, extra = '') => { if (cond) pass++; else { fail++; fails.push(name + (extra ? ' — ' + extra : '')); } };
+const jar = () => ({ c: {} });
+async function req(p, { method = 'GET', body, headers = {}, j, json } = {}) {
+  const h = { ...headers };
+  if (j && Object.keys(j.c).length) h.cookie = Object.entries(j.c).map(([k, v]) => `${k}=${v}`).join('; ');
+  let b = body; if (body && typeof body === 'object') { b = new URLSearchParams(body).toString(); h['content-type'] = 'application/x-www-form-urlencoded'; }
+  if (json !== undefined) { b = JSON.stringify(json); h['content-type'] = 'application/json'; }
+  const r = await fetch(B + p, { method, body: b, headers: h, redirect: 'manual' });
+  const set = r.headers.getSetCookie();
+  if (j) for (const sc of set) { const [kv] = sc.split(';'); const i = kv.indexOf('='); const k = kv.slice(0, i), v = kv.slice(i + 1); if (v) j.c[k] = v; else delete j.c[k]; }
+  return { status: r.status, text: await r.text(), loc: r.headers.get('location'), type: r.headers.get('content-type'), set, h: r.headers };
+}
+const flash = r => decodeURIComponent(r.set.join(';'));
+const pdb = () => new DatabaseSync(path.join(DIR, 'platform.db'));
+const SU = { business: 'GreenWave WiFi', slug: 'greenwave', contact_name: 'Ama Kollie', phone: '0771234567', email: 'ama@example.com', password: 'greenpass1', password2: 'greenpass1', plan: 'basic' };
+
+// ---------- sign-up ----------
+let r = await req('/signup'); ok('signup page 200', r.status === 200 && r.text.includes('name="slug"'));
+r = await req('/signup', { method: 'POST', body: { ...SU, slug: 'admin' } }); ok('reserved address refused', r.status === 400 && r.text.includes('reserved'));
+r = await req('/signup', { method: 'POST', body: { ...SU, password2: 'nope' } }); ok('password mismatch refused', r.status === 400 && r.text.includes('do not match'));
+r = await req('/signup', { method: 'POST', body: { ...SU, phone: '12' } }); ok('bad phone refused', r.status === 400 && r.text.includes('mobile number'));
+r = await req('/signup', { method: 'POST', body: SU }); ok('signup works', r.status === 200 && r.text.includes('waiting for approval'));
+r = await req('/signup', { method: 'POST', body: { ...SU, business: 'Copycat' } }); ok('duplicate address refused', r.status === 400 && r.text.includes('already taken'));
+ok('password stored hashed', pdb().prepare("SELECT pw_hash FROM clients WHERE slug='greenwave'").get().pw_hash.startsWith('scrypt$'));
+ok('signup not on client sites', (await req('/greenwave/signup')).status !== 200);
+
+// ---------- pending site ----------
+r = await req('/greenwave'); ok('bare address redirects to slash', r.status === 303 && r.loc === '/greenwave/');
+r = await req('/greenwave/'); ok('pending site: customer notice', r.status === 503 && r.text.includes('NOT AVAILABLE'));
+r = await req('/greenwave/admin/login'); ok('pending site: admin told it awaits approval', r.status === 503 && r.text.includes('Waiting for approval'));
+ok('unknown site 404', (await req('/nobody/')).status === 404);
+
+// ---------- owner login ----------
+ok('owner pages need login', (await req('/owner')).loc === '/owner/login');
+ok('owner action needs login', (await req('/owner/clients/1/approve', { method: 'POST', body: { plan: 'pro', days: '30' } })).loc === '/owner/login');
+r = await req('/owner/login', { method: 'POST', body: { password: 'test' } }); ok('owner login: admin password not accepted when OWNER_PASSWORD set', r.status === 401);
+const own = jar();
+r = await req('/owner/login', { method: 'POST', body: { password: 'ownerpw' }, j: own }); ok('owner login works', r.status === 303 && own.c.osid);
+r = await req('/owner', { j: own }); ok('overview lists pending client', r.status === 200 && r.text.includes('GreenWave WiFi') && r.text.includes('Awaiting approval'));
+const cid = pdb().prepare("SELECT id FROM clients WHERE slug='greenwave'").get().id;
+ok('client page 200', (await req(`/owner/clients/${cid}`, { j: own })).status === 200);
+ok('owner can preview a pending site', (await req('/greenwave/', { j: own })).status === 200);
+r = await req(`/owner/clients/${cid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own }); ok('approve works', flash(r).includes('is live'));
+
+// ---------- live client site ----------
+r = await req('/greenwave/'); ok('live site 200 with its name', r.status === 200 && r.text.includes('GreenWave WiFi') && !r.text.includes('Blue Hub'));
+ok('links point inside the site', r.text.includes('href="/greenwave/static/style.css') && r.text.includes('action="/greenwave/redeem"') && r.text.includes("'/greenwave/announcements.json'") && r.text.includes("register('/greenwave/sw.js')"));
+ok('no links escape to the main site', !/(["'(])\/(admin|static|redeem|status|buy|brand|qr\.svg|manifest\.webmanifest|sw\.js|announcements\.json)\b/.test(r.text), (r.text.match(/(["'(])\/(admin|static|redeem|status|buy|brand|qr\.svg|manifest\.webmanifest|sw\.js|announcements\.json)\b.{0,30}/) || [])[0]);
+ok('contact defaults from sign-up phone', r.text.includes('wa.me/231771234567'));
+ok('basic plan: no mobile money button', !r.text.includes('v-buy-btn'));
+{ const lg = Buffer.from(await (await fetch(B + '/greenwave/brand/logo.png')).arrayBuffer());
+  ok('client site starts with the neutral logo, not Blue Hub', lg.equals(fs.readFileSync('public/generic/logo.png')) && !lg.equals(fs.readFileSync('public/logo.png'))); }
+ok('Blue Hub keeps its own logo', Buffer.from(await (await fetch(B + '/brand/logo.png')).arrayBuffer()).equals(fs.readFileSync('public/logo.png')));
+const man = JSON.parse((await req('/greenwave/manifest.webmanifest')).text); ok('manifest scoped to site', man.start_url === '/greenwave/' && man.scope === '/greenwave/' && man.icons[0].src.startsWith('/greenwave/brand/'));
+r = await req('/greenwave/sw.js'); ok('service worker scoped to site', r.text.includes('const BASE = "/greenwave"') && r.text.includes("'/greenwave/loading'"));
+r = await req('/greenwave/static/style.css'); ok('site css background inside site', r.text.includes('url("/greenwave/brand/bg.jpg'));
+r = await req('/greenwave/qr.svg'); ok('site QR served', r.status === 200 && r.type.includes('svg'));
+
+// ---------- client admin + isolation ----------
+const gw = jar();
+r = await req('/greenwave/admin/login', { method: 'POST', body: { password: 'test' }, j: gw }); ok("Blue Hub's password does not open a client admin", r.status === 401);
+r = await req('/greenwave/admin/login', { method: 'POST', body: { password: 'greenpass1' }, j: gw });
+ok('client admin login works', r.status === 303 && r.loc === '/greenwave/admin');
+const sc = r.set.find(x => x.startsWith('sid_greenwave=')) || ''; ok('client session cookie is per-site', sc.includes('Path=/greenwave') && !gw.c.sid);
+ok('client dashboard 200', (await req('/greenwave/admin', { j: gw })).status === 200);
+ok('client session does not open Blue Hub admin', (await req('/admin', { j: gw })).loc === '/admin/login');
+const bh = jar(); await req('/admin/login', { method: 'POST', body: { password: 'test' }, j: bh });
+ok('Blue Hub session does not open client admin', (await req('/greenwave/admin', { j: bh })).loc === '/greenwave/admin/login');
+const forged = { c: { sid_greenwave: bh.c.sid } }; ok('Blue Hub session copied into client cookie is refused', (await req('/greenwave/admin', { j: forged })).loc === '/greenwave/admin/login');
+ok('owner session alone does not open client admin', (await req('/greenwave/admin', { j: own })).loc === '/greenwave/admin/login');
+r = await req('/greenwave/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '3' }, j: gw });
+ok('client generates vouchers', r.status === 303 && r.loc.startsWith('/greenwave/admin/batches/'));
+const tdb = new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db'));
+const gcode = tdb.prepare('SELECT code FROM vouchers LIMIT 1').get().code;
+const mainDb = new DatabaseSync(DBP);
+ok('client vouchers stored in their own database', !mainDb.prepare('SELECT 1 FROM vouchers WHERE code = ?').get(gcode));
+ok('client voucher does not work on Blue Hub', (await req('/redeem', { method: 'POST', body: { code: gcode } })).text.includes('Invalid'));
+r = await req('/greenwave/redeem', { method: 'POST', body: { code: gcode } }); ok('client voucher works on client site', r.text.includes("YOU'RE ONLINE"));
+r = await req('/greenwave/admin/batches/1/print', { j: gw }); ok('tickets print the client address', r.text.includes('/greenwave'));
+ok('account page 200', (await req('/greenwave/admin/account', { j: gw })).text.includes('Your plan: Basic'));
+r = await req('/greenwave/admin/account/password', { method: 'POST', body: { current: 'wrong', password: 'newpass12', password2: 'newpass12' }, j: gw }); ok('password change needs current password', flash(r).includes('current password is wrong'));
+r = await req('/greenwave/admin/vouchers/1/revoke', { method: 'POST', headers: { referer: B + '/greenwave/admin/vouchers?status=unused' }, j: gw });
+ok('voucher action returns to the same client page', r.loc === '/greenwave/admin/vouchers?status=unused');
+
+// ---------- plan limits ----------
+r = await req('/greenwave/admin/payments', { j: gw }); ok('basic: payments page locked', r.status === 403 && r.text.includes("isn't in your plan"));
+r = await req('/greenwave/admin/payments/settings', { method: 'POST', body: { mtn_enabled: '1', mtn_number: '0881' }, j: gw }); ok('basic: payments POST blocked', r.loc === '/greenwave/admin/account');
+ok('basic: announce locked', (await req('/greenwave/admin/announcements', { j: gw })).status === 403);
+ok('basic: buy page says unavailable', (await req('/greenwave/buy')).text.includes("aren't available"));
+r = await req('/greenwave/admin/branding', { method: 'POST', body: { name: 'GreenWave', currency: 'USD', contact_local: '0771234567', contact_intl: '231771234567', primary: '#0b4d2c', accent: '#f5c542' }, j: gw });
+ok('basic: colours allowed', (await req('/greenwave/static/style.css')).text.includes('#0b4d2c'));
+ok('client colours do not leak to Blue Hub', !(await req('/static/style.css')).text.includes('#0b4d2c') && (await req('/')).text.includes('Blue Hub'));
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const set = {}; for (const n of ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'qr-logo.png']) set[n] = png;
+ok('basic: logo upload blocked', (await req('/greenwave/admin/branding/logo', { method: 'POST', json: { images: set }, j: gw })).status === 403);
+ok('branding page shows lock', (await req('/greenwave/admin/branding', { j: gw })).text.includes('isn\'t included in your plan'));
+await req(`/owner/clients/${cid}/plan`, { method: 'POST', body: { plan: 'pro' }, j: own });
+ok('pro: payments page opens', (await req('/greenwave/admin/payments', { j: gw })).status === 200);
+ok('pro: logo upload works', (await req('/greenwave/admin/branding/logo', { method: 'POST', json: { images: set }, j: gw })).status === 200);
+ok('pro: new client has no mobile money number preset', tdb.prepare("SELECT value FROM settings WHERE key='mtn_number'").get().value === '' && !(await req('/greenwave/')).text.includes('v-buy-btn'));
+await req('/greenwave/admin/payments/settings', { method: 'POST', body: { mtn_enabled: '1', mtn_number: '0881112233', mtn_name: 'GreenWave' }, j: gw });
+r = await req('/greenwave/'); ok('pro: buy button after setting number', r.text.includes('v-buy-btn'));
+r = await req('/greenwave/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0881234567' }, j: jar() }); ok('client order redirect stays in site', r.status === 303 && r.loc.startsWith('/greenwave/order/'));
+await req('/greenwave/admin/announcements', { method: 'POST', body: { message: 'GW maintenance', level: 'flash', minutes: '60' }, j: gw });
+ok('client announcement on client site', (await req('/greenwave/announcements.json')).text.includes('GW maintenance'));
+ok('client announcement not on Blue Hub', !(await req('/announcements.json')).text.includes('GW maintenance'));
+await req(`/owner/clients/${cid}/plan`, { method: 'POST', body: { plan: 'basic' }, j: own });
+ok('downgrade: uploaded logo + announcements switched off', (await req('/greenwave/brand/logo.png')).text.length > 500 && (await req('/greenwave/announcements.json')).text === '[]');
+
+// ---------- billing & status ----------
+r = await req(`/owner/clients/${cid}/payment`, { method: 'POST', body: { amount: '1500', days: '30', note: 'MoMo 123' }, j: own }); ok('record payment', flash(r).includes('Payment saved'));
+const exp = pdb().prepare('SELECT expires_at FROM clients WHERE id = ?').get(cid).expires_at;
+ok('payment extends paid-until by 30 days', Math.round((Date.parse(exp) - Date.now()) / 86400e3) === 60);
+ok('income shows on overview', (await req('/owner', { j: own })).text.includes('LRD 1,500'));
+await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: '2020-01-01' }, j: own });
+ok('expired site shows notice', (await req('/greenwave/')).status === 503);
+ok('expired: admin told to renew', (await req('/greenwave/admin/login')).text.includes('Subscription ended'));
+ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { headers: { 'x-api-key': 'x' } })).status === 403);
+await req(`/owner/clients/${cid}/payment`, { method: 'POST', body: { amount: '1500', days: '30' }, j: own });
+ok('payment brings expired site back', (await req('/greenwave/')).status === 200);
+await req(`/owner/clients/${cid}/suspend`, { method: 'POST', j: own });
+ok('suspended site offline', (await req('/greenwave/')).status === 503 && (await req('/greenwave/admin', { j: gw })).text.includes('suspended'));
+await req(`/owner/clients/${cid}/activate`, { method: 'POST', j: own });
+ok('reactivated site back', (await req('/greenwave/')).status === 200);
+const key = pdb().prepare('SELECT api_key FROM clients WHERE id = ?').get(cid).api_key;
+ok('client router API uses its own key', (await req(`/greenwave/api/vouchers/${gcode}`, { headers: { 'x-api-key': key } })).status === 200 && (await req(`/greenwave/api/vouchers/${gcode}`, { headers: { 'x-api-key': 'k123' } })).status === 401);
+
+// ---------- owner tools ----------
+const as = jar(); as.c.osid = own.c.osid;
+r = await req(`/owner/clients/${cid}/loginas`, { method: 'POST', j: as }); ok('log in as client', r.loc === '/greenwave/admin' && r.set.some(x => x.startsWith('sid_greenwave=') && x.includes('Path=/greenwave')));
+ok('log-in-as session works', (await req('/greenwave/admin', { j: as })).status === 200);
+r = await req('/owner', { j: own }); ok('overview shows client sales', r.text.includes('USD 100'));
+await req(`/owner/clients/${cid}/password`, { method: 'POST', body: { password: 'resetpass9' }, j: own });
+ok('owner password reset works', (await req('/greenwave/admin/login', { method: 'POST', body: { password: 'resetpass9' } })).status === 303);
+r = await req('/owner/plans', { method: 'POST', body: { basic_name: 'Starter', basic_price: '1000', basic_custom_colours: '1', standard_price: '3000', pro_price: '5000' }, j: own });
+ok('plans saved', flash(r).includes('Plans saved') && (await req('/signup')).text.includes('Starter'));
+r = await req('/owner/settings', { method: 'POST', body: { currency: 'USD', trial_days: '7', contact_local: '0880220132', contact_intl: '231880220132' }, j: own }); ok('settings saved', (await req('/signup')).text.includes('First 7 days free'));
+r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'wrong' }, j: own }); ok('delete needs typed name', flash(r).includes('to confirm'));
+r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'greenwave' }, j: own });
+ok('delete works', r.loc === '/owner' && (await req('/greenwave/')).status === 404 && !fs.existsSync(path.join(DIR, 'tenants', 'greenwave.db')));
+ok('Blue Hub untouched', (await req('/')).text.includes('Blue Hub') && (await req('/static/style.css')).text.includes('#020560'));
+
+console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
+process.exit(fail ? 1 : 0);

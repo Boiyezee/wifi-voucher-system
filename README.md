@@ -28,6 +28,7 @@ ADMIN_PASSWORD=yourpassword node server.js
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADMIN_PASSWORD` | `admin123` | Admin login. **Change this.** |
+| `OWNER_PASSWORD` | same as `ADMIN_PASSWORD` | Control Panel (`/owner`) login. **Set a different one.** |
 | `SESSION_SECRET` | random | Set this so admin logins survive restarts |
 | `BRAND_NAME` | `Blue Hub` | Name shown on the portal and tickets |
 | `CURRENCY` | `LRD` | Currency label |
@@ -66,6 +67,21 @@ Every copy runs the same code; a client's name, colours, logo and photo are sett
 
 Tip: if the host has no persistent disk (e.g. Render free plan), put the branding in the env variables so it survives restarts; logo/photo uploads need a disk.
 
+## Control Panel: hosting voucher sites for clients
+One deployment can host many clients, each with their own voucher site at `yoursite.com/<name>/`.
+
+- **Clients sign up** at `/signup`: business name, the address they want, contact, plan and an admin password. Their site is created but stays offline until you approve it.
+- **You manage everything at `/owner`** (sign in with `OWNER_PASSWORD`):
+  - approve or reject sign-ups, choosing the plan and a free trial or paid period
+  - record payments (extends the paid-until date), set the date by hand, change plan, suspend / reactivate, delete
+  - "Open their admin" signs you in to any client's admin to help them
+  - sales today and in total for every site, plus your own income from clients
+  - **Plans & settings:** names, monthly prices and features of the Basic / Standard / Pro plans (custom colours, own logo & photo, mobile money, announcements), billing currency, free-trial length and the contact number shown to clients
+- **Each client** gets the full admin (vouchers, printing, payments, plans, branding) at `/<name>/admin`, an Account page with their plan, renewal button and password change, and their own router API key.
+- When a site expires or is suspended, customers see "not available" and the client's admin explains why. Nothing is deleted; paying again brings it straight back.
+- Each client's data is in its own file (`tenants/<name>.db` next to `DB_PATH`); the panel's records are in `platform.db`. **Use a persistent disk**, or every client site is lost when the server restarts.
+- Blue Hub (your own site) stays at the root address with all features.
+
 ## Connecting it to your router
 This app decides **who is allowed online**. Your router (or hotspot controller) is what actually opens or blocks internet access. There are two ways to connect them:
 
@@ -99,6 +115,9 @@ Grant the device access for `remaining_seconds`.
 - `payviews.js`: mobile money purchase pages and the admin Payments page
 - `brand.js`: branding settings, uploaded logo/photo, themed stylesheet
 - `brandviews.js`: the admin Branding page
+- `tenant.js`: which client site a request belongs to, plan features
+- `platform.js`: Control Panel records (clients, plans, payments)
+- `ownerviews.js`: Control Panel, sign-up and client Account pages
 
 ## Tests
 Run `./tests/run.sh`. It starts a temporary server with an empty database and runs the end-to-end checks (vouchers, device lock, admin, mobile money, security). Nothing touches your real data.

@@ -1,0 +1,168 @@
+// The control panel's own records: client sites, their plans, payments to you, and panel settings.
+// Kept in platform.db next to the main database. Each client's vouchers live in tenants/<slug>.db.
+const { DatabaseSync } = require('node:sqlite');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { DATA_DIR } = require('./db');
+const tenant = require('./tenant');
+
+const pdb = new DatabaseSync(path.join(DATA_DIR, 'platform.db'));
+pdb.exec(`
+PRAGMA journal_mode = WAL;
+CREATE TABLE IF NOT EXISTS clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  business TEXT NOT NULL,
+  contact_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT,
+  pw_hash TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | active | suspended | rejected
+  expires_at TEXT,                          -- paid until (NULL = not set)
+  api_key TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  approved_at TEXT
+);
+CREATE TABLE IF NOT EXISTS client_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  amount REAL NOT NULL,
+  days INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS psettings (key TEXT PRIMARY KEY, value TEXT);
+`);
+
+const DEFAULT_PLANS = [
+  { id: 'basic', name: 'Basic', price: 1500, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false } },
+  { id: 'standard', name: 'Standard', price: 3000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false } },
+  { id: 'pro', name: 'Pro', price: 5000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true } },
+];
+const DEFAULT_SETTINGS = {
+  currency: 'LRD',
+  contact_local: process.env.CONTACT_PHONE || '0880220132',
+  contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
+  trial_days: '14',
+};
+
+const nowIso = () => new Date().toISOString();
+const getS = k => pdb.prepare('SELECT value FROM psettings WHERE key = ?').get(k)?.value;
+const setS = (k, v) => pdb.prepare('INSERT INTO psettings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
+
+// ---------- passwords ----------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  return 'scrypt$' + salt.toString('base64') + '$' + crypto.scryptSync(String(pw), salt, 32).toString('base64');
+}
+function checkPassword(pw, stored) {
+  const [kind, salt, hash] = String(stored || '').split('$');
+  if (kind !== 'scrypt' || !salt || !hash) return false;
+  const a = crypto.scryptSync(String(pw), Buffer.from(salt, 'base64'), 32), b = Buffer.from(hash, 'base64');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------- settings & plans ----------
+function settings() { const out = { ...DEFAULT_SETTINGS }; for (const r of pdb.prepare('SELECT key, value FROM psettings').all()) if (r.key !== 'plans') out[r.key] = r.value; return out; }
+function saveSettings({ currency, contact_local, contact_intl, trial_days }) {
+  currency = String(currency || '').trim().toUpperCase();
+  if (!/^[A-Z$]{1,5}$/.test(currency)) throw new Error('Currency should be a short code like LRD or USD.');
+  const days = parseInt(trial_days, 10); if (!(days >= 0 && days <= 90)) throw new Error('Free trial must be 0–90 days.');
+  const intl = String(contact_intl || '').replace(/\D/g, '');
+  if (intl && !/^\d{8,15}$/.test(intl)) throw new Error('International number should be digits with country code, e.g. 231880220132.');
+  setS('currency', currency); setS('contact_local', String(contact_local || '').trim().slice(0, 20)); setS('contact_intl', intl); setS('trial_days', days);
+}
+function plans() {
+  try { const p = JSON.parse(getS('plans') || 'null'); if (Array.isArray(p) && p.length) return p; } catch {}
+  return DEFAULT_PLANS;
+}
+function savePlans(body) {
+  const out = plans().map(p => {
+    const name = String(body[`${p.id}_name`] ?? p.name).trim().slice(0, 30) || p.name;
+    const price = Number(body[`${p.id}_price`]);
+    if (!(price >= 0 && price < 1e8)) throw new Error(`Check the price for ${name}.`);
+    const features = {}; for (const f of Object.keys(tenant.FEATURES)) features[f] = body[`${p.id}_${f}`] === '1';
+    return { id: p.id, name, price, features };
+  });
+  setS('plans', JSON.stringify(out));
+}
+const planById = id => plans().find(p => p.id === id) || plans()[0];
+const featuresFor = c => planById(c.plan).features;
+
+// ---------- clients ----------
+function effectiveStatus(c) {
+  if (!c) return 'missing';
+  if (c.status !== 'active') return c.status;
+  if (c.expires_at && c.expires_at <= nowIso()) return 'expired';
+  return 'active';
+}
+const get = slug => pdb.prepare('SELECT * FROM clients WHERE slug = ?').get(slug) || null;
+const getById = id => pdb.prepare('SELECT * FROM clients WHERE id = ?').get(id) || null;
+const list = () => pdb.prepare('SELECT * FROM clients ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, id DESC').all()
+  .map(c => ({ ...c, effective: effectiveStatus(c), planName: planById(c.plan).name }));
+const pendingCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM clients WHERE status = 'pending'").get().n;
+
+function signup({ business, slug, contact_name, phone, email, password, password2, plan }) {
+  business = String(business || '').trim(); slug = String(slug || '').trim().toLowerCase();
+  contact_name = String(contact_name || '').trim(); email = String(email || '').trim();
+  if (business.length < 2 || business.length > 40) throw new Error('Business name must be 2–40 characters.');
+  if (!tenant.validSlug(slug)) throw new Error('Site address must be 3–30 letters, numbers or single dashes (e.g. greenwave or sky-net), and not a reserved word.');
+  if (get(slug)) throw new Error(`The address "${slug}" is already taken. Try another.`);
+  if (contact_name.length < 2 || contact_name.length > 60) throw new Error('Please enter your name.');
+  if (!phone) throw new Error('Please enter a valid mobile number, e.g. 0881234567.');
+  if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100)) throw new Error('That email address looks wrong.');
+  if (String(password || '').length < 8) throw new Error('Choose a password of at least 8 characters.');
+  if (password !== password2) throw new Error('The two passwords do not match.');
+  if (!plans().some(p => p.id === plan)) throw new Error('Please choose a plan.');
+  pdb.prepare(`INSERT INTO clients (slug, business, contact_name, phone, email, pw_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(slug, business, contact_name, phone, email || null, hashPassword(password), plan, nowIso());
+  return get(slug);
+}
+
+const addDays = (fromIso, days) => new Date(Math.max(Date.now(), fromIso ? Date.parse(fromIso) : 0) + days * 86400e3).toISOString();
+function approve(id, { plan, days }) {
+  const c = getById(id); if (!c) throw new Error('Client not found.');
+  days = parseInt(days, 10); if (!(days >= 1 && days <= 3660)) throw new Error('Choose how long the site is paid for.');
+  pdb.prepare(`UPDATE clients SET status = 'active', plan = ?, expires_at = ?, approved_at = COALESCE(approved_at, ?), api_key = COALESCE(api_key, ?) WHERE id = ?`)
+    .run(planById(plan).id, addDays(null, days), nowIso(), crypto.randomBytes(18).toString('base64url'), id);
+}
+function setStatus(id, status) {
+  if (!['active', 'suspended', 'rejected'].includes(status)) throw new Error('Bad status');
+  pdb.prepare('UPDATE clients SET status = ? WHERE id = ?').run(status, id);
+}
+function recordPayment(id, { amount, days, note }) {
+  const c = getById(id); if (!c) throw new Error('Client not found.');
+  amount = Number(amount); days = parseInt(days, 10);
+  if (!(amount >= 0 && amount < 1e8)) throw new Error('Check the amount.');
+  if (!(days >= 1 && days <= 3660)) throw new Error('Choose how long this payment covers.');
+  pdb.exec('BEGIN');
+  try {
+    pdb.prepare('INSERT INTO client_payments (client_id, amount, days, note, created_at) VALUES (?, ?, ?, ?, ?)').run(id, amount, days, String(note || '').slice(0, 200) || null, nowIso());
+    pdb.prepare('UPDATE clients SET expires_at = ? WHERE id = ?').run(addDays(c.expires_at, days), id);   // an expired site comes back on
+    pdb.exec('COMMIT');
+  } catch (e) { pdb.exec('ROLLBACK'); throw e; }
+}
+const payments = id => pdb.prepare('SELECT * FROM client_payments WHERE client_id = ? ORDER BY id DESC').all(id);
+const allPayments = () => pdb.prepare('SELECT p.*, c.business, c.slug FROM client_payments p JOIN clients c ON c.id = p.client_id ORDER BY p.id DESC LIMIT 200').all();
+const income = () => {
+  const month = nowIso().slice(0, 7);
+  const r = pdb.prepare('SELECT COALESCE(SUM(amount),0) AS total, COALESCE(SUM(CASE WHEN substr(created_at,1,7) = ? THEN amount END),0) AS month FROM client_payments').get(month);
+  return { total: r.total, month: r.month };
+};
+function setPlan(id, plan) { pdb.prepare('UPDATE clients SET plan = ? WHERE id = ?').run(planById(plan).id, id); }
+function setExpiry(id, dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) throw new Error('Pick a date.');
+  pdb.prepare('UPDATE clients SET expires_at = ? WHERE id = ?').run(new Date(dateStr + 'T23:59:59Z').toISOString(), id);
+}
+function setPassword(id, pw) {
+  if (String(pw || '').length < 8) throw new Error('Password must be at least 8 characters.');
+  pdb.prepare('UPDATE clients SET pw_hash = ? WHERE id = ?').run(hashPassword(pw), id);
+}
+function setNotes(id, notes) { pdb.prepare('UPDATE clients SET notes = ? WHERE id = ?').run(String(notes || '').slice(0, 1000), id); }
+function remove(id) { pdb.prepare('DELETE FROM client_payments WHERE client_id = ?').run(id); pdb.prepare('DELETE FROM clients WHERE id = ?').run(id); }
+
+module.exports = { pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+  get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
+  setPassword, setNotes, remove };

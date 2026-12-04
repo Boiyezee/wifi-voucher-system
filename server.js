@@ -12,15 +12,21 @@ const brand = require('./brand');
 const P = require('./payviews');
 const AV = require('./annviews');
 const BV = require('./brandviews');
+const tenant = require('./tenant');
+const platform = require('./platform');
+const OV = require('./ownerviews');
 V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const OWNER_PASSWORD = process.env.OWNER_PASSWORD || ADMIN_PASSWORD;   // Control Panel
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const API_KEY = process.env.API_KEY || '';            // for router / external integrations
 const PORTAL_URL = process.env.PORTAL_URL || 'wifi.login';
 // Public address of the voucher page, used for the QR code (override with PUBLIC_URL)
-const publicUrl = req => (process.env.PUBLIC_URL || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`).replace(/\/+$/, '') + '/';
+const origin = req => (process.env.PUBLIC_URL || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`).replace(/\/+$/, '');
+const publicUrl = req => origin(req) + tenant.base() + '/';
+const hostLabel = req => origin(req).replace(/^https?:\/\//, '');
 if (!process.env.ADMIN_PASSWORD) console.warn('⚠  ADMIN_PASSWORD not set — using default "admin123". Set it before going live.');
 
 // ---------- helpers ----------
@@ -29,20 +35,28 @@ const unsign = s => { if (!s) return null; const i = s.lastIndexOf('.'); const v
   const a = Buffer.from(sign(v)), b = Buffer.from(s); return a.length === b.length && crypto.timingSafeEqual(a, b) ? v : null; };
 const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => { const i = c.indexOf('='); return i < 0 ? [] : [c.slice(0, i).trim(), safeDecode(c.slice(i + 1).trim())]; }).filter(p => p[0]));
-function isAdmin(req) { const v = unsign(cookies(req).sid); return v && Number(v.split(':')[1]) > Date.now(); }
+const CK = tenant.cookieName;
+const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+// Admin session: signed "admin:<site>:<expiry>", cookie named and scoped per site
+function isAdmin(req) { const v = unsign(cookies(req)[CK('sid')]); if (!v) return false; const [k, site, exp] = v.split(':');
+  return k === 'admin' && site === tenant.slug() && Number(exp) > Date.now(); }
+const adminCookie = () => `${CK('sid')}=${encodeURIComponent(sign(`admin:${tenant.slug()}:${Date.now() + 12 * 3600e3}`))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`;
+function isOwner(req) { const v = unsign(cookies(req).osid); return !!v && v.startsWith('owner::') && Number(v.slice(7)) > Date.now(); }
 
+const REWRITE = /^(text\/html|text\/css|text\/javascript|application\/manifest)/;
 const send = (res, status, body, type = 'text/html; charset=utf-8', headers = {}) => {
+  if (tenant.base() && REWRITE.test(type) && body != null) body = tenant.prefixUrls(Buffer.isBuffer(body) ? body.toString('utf8') : body);
   res.writeHead(status, { 'Content-Type': type, 'X-App': 'bluehub', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', ...headers }); res.end(body); };
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json');
-const redirect = (res, to, headers = {}) => { res.writeHead(303, { Location: to, 'X-App': 'bluehub', ...headers }); res.end(); };
+const redirect = (res, to, headers = {}) => { res.writeHead(303, { Location: to.startsWith('/') && !to.startsWith('//') ? tenant.base() + to : to, 'X-App': 'bluehub', ...headers }); res.end(); };
 const clientIp = req => { const parts = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
   return parts[parts.length - 1] || req.socket.remoteAddress; };
 // A per-browser id (cookie) so limits apply per device: all hotspot customers share ONE public IP
 function deviceId(req, res) {
-  let id = cookies(req).did;
+  let id = cookies(req)[CK('did')];
   if (!/^[A-Za-z0-9_-]{16,32}$/.test(id || '')) {
     id = crypto.randomBytes(12).toString('base64url');
-    res.appendHeader('Set-Cookie', `did=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+    res.appendHeader('Set-Cookie', `${CK('did')}=${id}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Lax; Max-Age=31536000`);
   }
   return id;
 }
@@ -59,15 +73,15 @@ function readBody(req, max = 1e5) {
 }
 
 // Flash message via short-lived cookie
-const flashCookie = (type, msg) => ({ 'Set-Cookie': `flash=${encodeURIComponent(JSON.stringify({ type, msg }))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=10` });
-function takeFlash(req, res) { const f = cookies(req).flash; if (!f) return null;
-  res.setHeader('Set-Cookie', 'flash=; Path=/; Max-Age=0'); try { return JSON.parse(f); } catch { return null; } }
+const flashCookie = (type, msg) => ({ 'Set-Cookie': `${CK('flash')}=${encodeURIComponent(JSON.stringify({ type, msg }))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Lax; Max-Age=10` });
+function takeFlash(req, res) { const f = cookies(req)[CK('flash')]; if (!f) return null;
+  res.setHeader('Set-Cookie', `${CK('flash')}=; Path=${tenant.cookiePath()}; Max-Age=0`); try { return JSON.parse(f); } catch { return null; } }
 
 // Brute-force protection for code guessing: 10 failed attempts / 10 min per IP
 const attempts = new Map();
-function limited(key, max = 10) { const now = Date.now(); const a = (attempts.get(key) || []).filter(t => now - t < 600000);
+function limited(key, max = 10) { key = tenant.slug() + '|' + key; const now = Date.now(); const a = (attempts.get(key) || []).filter(t => now - t < 600000);
   if (a.length) attempts.set(key, a); else attempts.delete(key); return a.length >= max; }
-function failed(key) { (attempts.get(key) || attempts.set(key, []).get(key)).push(Date.now()); }
+function failed(key) { key = tenant.slug() + '|' + key; (attempts.get(key) || attempts.set(key, []).get(key)).push(Date.now()); }
 // Code guessing: 10 misses per device, 100 per public IP, per 10 minutes
 const guessLimited = (req, res) => limited('dev:' + deviceId(req, res)) || limited('ip:' + clientIp(req), 100);
 const guessFailed = (req, res) => { failed('dev:' + deviceId(req, res)); failed('ip:' + clientIp(req)); };
@@ -102,7 +116,7 @@ route('GET', '/', (req, res, { query }) => send(res, 200, V.portal({ plans: db.l
 
 // ---------- mobile money purchases (manual confirmation) ----------
 const orderLimit = new Map();     // max 6 new orders per IP per hour
-function countOrders(key) { const now = Date.now(); const a = (orderLimit.get(key) || []).filter(t => now - t < 3600e3); orderLimit.set(key, a); return a; }
+function countOrders(key) { key = tenant.slug() + '|' + key; const now = Date.now(); const a = (orderLimit.get(key) || []).filter(t => now - t < 3600e3); orderLimit.set(key, a); return a; }
 function tooManyOrders(req, res) { return countOrders('dev:' + deviceId(req, res)).length >= 6 || countOrders('ip:' + clientIp(req)).length >= 40; }
 function noteOrder(req, res) { countOrders('dev:' + deviceId(req, res)).push(Date.now()); countOrders('ip:' + clientIp(req)).push(Date.now()); }
 function normPhone(p) {
@@ -150,14 +164,15 @@ route('POST', '/order/:token/txn', async (req, res, { params }) => {
 route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req), { dark: brand.get().primary, logoData: brand.getAsset('qr-logo.png')?.data }), 'image/svg+xml',
   { 'Cache-Control': 'public, max-age=86400', ...(query.download ? { 'Content-Disposition': 'attachment; filename="voucher-page-qr.svg"' } : {}) }));
 route('GET', '/offline', (req, res) => send(res, 200, V.offline()));
-const buildLoading = b => loadingPage(b.name, { primary: b.primary, accent: b.accent, logoData: brand.getAsset('qr-logo.png')?.data });
-let LOADING_HTML = buildLoading(brand.get());
-brand.onChange(b => { LOADING_HTML = buildLoading(b); });
-route('GET', '/loading', (req, res) => send(res, 200, LOADING_HTML, 'text/html; charset=utf-8', { 'Cache-Control': 'no-cache' }));
-route('GET', '/sw.js', (req, res) => send(res, 200, fs.readFileSync(path.join(__dirname, 'public', 'sw.js')), 'text/javascript', { 'Cache-Control': 'no-cache' }));
+const loadingCache = new Map();
+function loadingHtml() { const b = brand.get(); const key = tenant.slug() + ':' + b.version; let h = loadingCache.get(key);
+  if (!h) { h = loadingPage(b.name, { primary: b.primary, accent: b.accent, logoData: brand.getAsset('qr-logo.png')?.data }); loadingCache.set(key, h); if (loadingCache.size > 200) loadingCache.delete(loadingCache.keys().next().value); }
+  return h; }
+route('GET', '/loading', (req, res) => send(res, 200, loadingHtml(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-cache' }));
+route('GET', '/sw.js', (req, res) => send(res, 200, fs.readFileSync(path.join(__dirname, 'public', 'sw.js'), 'utf8').replace("const BASE = '';", `const BASE = ${JSON.stringify(tenant.base())};`), 'text/javascript', { 'Cache-Control': 'no-cache' }));
 route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringify({
   name: V.BRAND + ' WiFi', short_name: V.BRAND, description: 'Sign in to ' + V.BRAND + ' WiFi with your voucher code',
-  start_url: '/', scope: '/', display: 'standalone', background_color: brand.get().primary, theme_color: brand.get().primary,
+  start_url: tenant.base() + '/', scope: tenant.base() + '/', id: tenant.base() + '/', display: 'standalone', background_color: brand.get().primary, theme_color: brand.get().primary,
   icons: [
     { src: brand.url('icon-192.png'), sizes: '192x192', type: 'image/png' },
     { src: brand.url('icon-512.png'), sizes: '512x512', type: 'image/png' },
@@ -183,7 +198,8 @@ route('GET', '/status', (req, res, { query }) => {
 
 // Router / integration API (send header X-API-Key)
 const sha = v => crypto.createHash('sha256').update(String(v)).digest();
-const apiAuth = req => !!API_KEY && !!req.headers['x-api-key'] && crypto.timingSafeEqual(sha(req.headers['x-api-key']), sha(API_KEY));
+const siteApiKey = () => tenant.ctx().main ? API_KEY : (tenant.ctx().record.api_key || '');
+const apiAuth = req => { const k = siteApiKey(); return !!k && !!req.headers['x-api-key'] && crypto.timingSafeEqual(sha(req.headers['x-api-key']), sha(k)); };
 route('POST', '/api/redeem', async (req, res) => {
   if (!apiAuth(req)) return json(res, 401, { ok: false, error: 'Unauthorized' });
   const b = await readBody(req); const r = db.redeem(b.code, { mac: b.mac, ip: b.ip });
@@ -195,7 +211,7 @@ route('GET', '/api/vouchers/:code', (req, res, { params }) => {
   const v = db.getVoucher(params.code); v ? json(res, 200, { ok: true, code: v.code, status: v.status, remaining_seconds: v.remaining_seconds, expires_at: v.expires_at, device_mac: v.device_mac }) : json(res, 404, { ok: false, error: 'Not found' });
 });
 // Active announcements for customer pages (polled every ~30s)
-route('GET', '/announcements.json', (req, res) => send(res, 200, JSON.stringify(db.activeAnnouncements().map(a => ({ id: a.id, message: a.message, level: a.level }))),
+route('GET', '/announcements.json', (req, res) => send(res, 200, JSON.stringify((tenant.has('announcements') ? db.activeAnnouncements() : []).map(a => ({ id: a.id, message: a.message, level: a.level }))),
   'application/json', { 'Cache-Control': 'no-store' }));
 // Brand images (uploaded on the Branding page, or the built-in defaults)
 route('GET', '/brand/:file', (req, res, { params, query }) => {
@@ -210,12 +226,12 @@ route('GET', '/admin/login', (req, res) => send(res, 200, V.login({})));
 route('POST', '/admin/login', async (req, res) => {
   const { password = '' } = await readBody(req);
   if (limited('admin:' + clientIp(req))) return send(res, 429, V.login({ error: 'Too many attempts. Wait 10 minutes.' }));
-  const a = sha(password), b = sha(ADMIN_PASSWORD);
-  if (!crypto.timingSafeEqual(a, b)) { failed('admin:' + clientIp(req)); return send(res, 401, V.login({ error: 'Wrong password.' })); }
-  const exp = Date.now() + 12 * 3600e3;
-  redirect(res, '/admin', { 'Set-Cookie': `sid=${encodeURIComponent(sign('admin:' + exp))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200${process.env.NODE_ENV === 'production' ? '; Secure' : ''}` });
+  const t = tenant.ctx();
+  const good = t.main ? crypto.timingSafeEqual(sha(password), sha(ADMIN_PASSWORD)) : platform.checkPassword(password, platform.get(t.slug)?.pw_hash);
+  if (!good) { failed('admin:' + clientIp(req)); return send(res, 401, V.login({ error: 'Wrong password.' })); }
+  redirect(res, '/admin', { 'Set-Cookie': adminCookie() });
 });
-route('POST', '/admin/logout', (req, res) => redirect(res, '/admin/login', { 'Set-Cookie': 'sid=; Path=/; Max-Age=0' }));
+route('POST', '/admin/logout', (req, res) => redirect(res, '/admin/login', { 'Set-Cookie': `${CK('sid')}=; Path=${tenant.cookiePath()}; Max-Age=0` }));
 
 // Admin pages
 const A = { admin: true };
@@ -228,7 +244,7 @@ route('POST', '/admin/vouchers/:id/:action', (req, res, { params }) => {
   const act = { revoke: db.revoke, restore: db.restore, reset: db.resetDevice, sold: db.markSold }[params.action];
   if (!act) return send(res, 404, 'Not found');
   act(Number(params.id));
-  let back = '/admin/vouchers'; try { const r = new URL(req.headers.referer || ''); if (r.host === req.headers.host && r.pathname.startsWith('/admin')) back = r.pathname + r.search; } catch {}
+  let back = '/admin/vouchers'; try { const r = new URL(req.headers.referer || ''); const b = tenant.base(); if (r.host === req.headers.host && r.pathname.startsWith(b + '/admin')) back = r.pathname.slice(b.length) + r.search; } catch {}
   redirect(res, back, flashCookie('ok', 'Voucher updated.'));
 }, A);
 route('GET', '/admin/batches', (req, res) => send(res, 200, V.batches({ batches: db.listBatches(), plans: db.listPlans(), flash: takeFlash(req, res) })), A);
@@ -240,7 +256,7 @@ route('POST', '/admin/batches', async (req, res) => {
 route('GET', '/admin/batches/:id/print', (req, res, { params }) => {
   const batch = db.listBatches().find(b => b.id === Number(params.id));
   if (!batch) return send(res, 404, 'Batch not found');
-  send(res, 200, V.print({ batch, rows: db.listVouchers({ batch: batch.id, limit: 5000 }).reverse(), portalUrl: PORTAL_URL }));
+  send(res, 200, V.print({ batch, rows: db.listVouchers({ batch: batch.id, limit: 5000 }).reverse(), portalUrl: tenant.ctx().main ? PORTAL_URL : hostLabel(req) + tenant.base() }));
 }, A);
 route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   // Optional: load a batch into a MikroTik hotspot as users (username = password = code)
@@ -250,7 +266,8 @@ route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   const lines = rows.map(v => `/ip hotspot user add name="${v.code}" password="${v.code}" limit-uptime=${v.duration_minutes}m comment="${rsc(`batch ${id} ${v.plan_name}`)}"`);
   send(res, 200, lines.join('\n') + '\n', 'text/plain', { 'Content-Disposition': `attachment; filename="batch-${id}.rsc"` });
 }, A);
-route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), A);
+const MM = { admin: true, feature: 'mobile_money', title: 'Payments' }, AN = { admin: true, feature: 'announcements', title: 'Announce' };
+route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), MM);
 route('POST', '/admin/payments/settings', async (req, res) => {
   const b = await readBody(req); const out = {};
   for (const m of ['mtn', 'orange']) {
@@ -260,7 +277,7 @@ route('POST', '/admin/payments/settings', async (req, res) => {
     if (out[`${m}_enabled`] === '1' && !out[`${m}_number`]) return redirect(res, '/admin/payments', flashCookie('error', `Add a receiving number before switching on ${m === 'mtn' ? 'MTN MoMo' : 'Orange Money'}.`));
   }
   db.setSettings(out); redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
-}, A);
+}, MM);
 route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
   const b = await readBody(req);
   try {
@@ -268,18 +285,18 @@ route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
     if (params.action === 'reject') { db.rejectOrder(Number(params.id), b.reason); return redirect(res, '/admin/payments', flashCookie('ok', 'Payment rejected. The customer can correct the transaction ID and resubmit.')); }
     send(res, 404, 'Not found');
   } catch (e) { redirect(res, '/admin/payments', flashCookie('error', e.message)); }
-}, A);
-route('GET', '/admin/announcements', (req, res) => send(res, 200, AV.adminAnnouncements({ list: db.listAnnouncements(40), activeNow: db.stats().active, flash: takeFlash(req, res) })), A);
+}, MM);
+route('GET', '/admin/announcements', (req, res) => send(res, 200, AV.adminAnnouncements({ list: db.listAnnouncements(40), activeNow: db.stats().active, flash: takeFlash(req, res) })), AN);
 route('POST', '/admin/announcements', async (req, res) => {
   const b = await readBody(req);
   try { db.createAnnouncement({ message: b.message, level: b.level, minutes: b.minutes }); }
   catch (e) { return redirect(res, '/admin/announcements', flashCookie('error', e.message)); }
   redirect(res, '/admin/announcements', flashCookie('ok', b.level === 'flash' ? 'Flash popup sent.' : 'Banner sent.'));
-}, A);
-route('POST', '/admin/announcements/:id/end', (req, res, { params }) => { db.endAnnouncement(Number(params.id)); redirect(res, '/admin/announcements', flashCookie('ok', 'Announcement taken down.')); }, A);
+}, AN);
+route('POST', '/admin/announcements/:id/end', (req, res, { params }) => { db.endAnnouncement(Number(params.id)); redirect(res, '/admin/announcements', flashCookie('ok', 'Announcement taken down.')); }, AN);
 // ---------- branding ----------
 const brandPage = (req, res) => { const b = brand.get();
-  send(res, 200, BV.adminBranding({ b, warnings: brand.checkColours(b.primary, b.accent), hasLogo: brand.hasCustom('logo.png'), hasBg: brand.hasCustom('bg.jpg'), envDefaults: brand.ENV_DEFAULTS, flash: takeFlash(req, res) })); };
+  send(res, 200, BV.adminBranding({ b, warnings: brand.checkColours(b.primary, b.accent), hasLogo: brand.hasCustom('logo.png'), hasBg: brand.hasCustom('bg.jpg'), envDefaults: brand.defaultsFor(tenant.ctx()), flash: takeFlash(req, res), canColours: tenant.has('custom_colours'), canLogo: tenant.has('custom_logo') })); };
 route('GET', '/admin/branding', brandPage, A);
 route('POST', '/admin/branding', async (req, res) => {
   const b = await readBody(req);
@@ -289,10 +306,12 @@ route('POST', '/admin/branding', async (req, res) => {
 }, A);
 route('POST', '/admin/branding/reset', (req, res) => { brand.resetSettings(); redirect(res, '/admin/branding', flashCookie('ok', 'Name, contact and colours reset to defaults.')); }, A);
 route('POST', '/admin/branding/logo', async (req, res) => {
+  if (!tenant.has('custom_logo')) return json(res, 403, { ok: false, error: 'Your own logo is not included in your plan.' });
   const b = await readBody(req, 8e6);
   try { brand.saveLogoSet((b && b.images) || {}); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { ok: false, error: e.message }); }
 }, A);
 route('POST', '/admin/branding/background', async (req, res) => {
+  if (!tenant.has('custom_logo')) return json(res, 403, { ok: false, error: 'Your own background photo is not included in your plan.' });
   const b = await readBody(req, 5e6);
   try { brand.saveBackground(b && b.image); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { ok: false, error: e.message }); }
 }, A);
@@ -315,24 +334,148 @@ route('GET', '/admin/export.csv', (req, res, { query }) => {
   send(res, 200, csv, 'text/csv', { 'Content-Disposition': 'attachment; filename="vouchers.csv"' });
 }, A);
 
+// ---------- client site: Account (plan, renewal, password) ----------
+const TONLY = { admin: true, clientOnly: true };
+const record = () => platform.get(tenant.slug());
+route('GET', '/admin/account', (req, res) => { const c = record();
+  send(res, 200, OV.account({ c: { ...c, effective: platform.effectiveStatus(c) }, plan: platform.planById(c.plan), plans: platform.plans(), settings: platform.settings(), flash: takeFlash(req, res) })); }, TONLY);
+route('POST', '/admin/account/password', async (req, res) => {
+  const b = await readBody(req); const c = record();
+  if (limited('pw:' + clientIp(req))) return redirect(res, '/admin/account', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
+  if (!platform.checkPassword(b.current || '', c.pw_hash)) { failed('pw:' + clientIp(req)); return redirect(res, '/admin/account', flashCookie('error', 'Your current password is wrong.')); }
+  if (b.password !== b.password2) return redirect(res, '/admin/account', flashCookie('error', 'The new passwords do not match.'));
+  try { platform.setPassword(c.id, b.password); } catch (e) { return redirect(res, '/admin/account', flashCookie('error', e.message)); }
+  redirect(res, '/admin/account', flashCookie('ok', 'Password changed.'));
+}, TONLY);
+
+// ---------- public sign-up for new client sites ----------
+route('GET', '/signup', (req, res) => send(res, 200, OV.signup({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
+route('POST', '/signup', async (req, res) => {
+  const b = await readBody(req); const plans = platform.plans(), settings = platform.settings();
+  const again = error => send(res, 400, OV.signup({ plans, settings, values: b, error, host: hostLabel(req) }));
+  if (limited('signup:' + clientIp(req), 5)) return again('Too many sign-ups from this connection. Please try again later.');
+  let c;
+  try { c = platform.signup({ ...b, phone: normPhone(b.phone) }); } catch (e) { return again(e.message); }
+  failed('signup:' + clientIp(req));             // counts towards the hourly limit
+  send(res, 200, OV.signupDone({ c, settings, host: hostLabel(req) }));
+}, { mainOnly: true });
+
+// ---------- owner Control Panel ----------
+const O = { owner: true, mainOnly: true };
+const siteCtx = c => ({ slug: c.slug, base: '/' + c.slug, main: false, record: c, features: platform.featuresFor(c) });
+const siteSummary = c => tenant.run(siteCtx(c), () => ({ stats: db.stats(), currency: brand.get().currency }));
+const ownerFlash = (req, res) => takeFlash(req, res);
+route('GET', '/owner/login', (req, res) => isOwner(req) ? redirect(res, '/owner') : send(res, 200, OV.login({})), { mainOnly: true });
+route('POST', '/owner/login', async (req, res) => {
+  const { password = '' } = await readBody(req);
+  if (limited('owner:' + clientIp(req), 5)) return send(res, 429, OV.login({ error: 'Too many attempts. Wait 10 minutes.' }));
+  if (!crypto.timingSafeEqual(sha(password), sha(OWNER_PASSWORD))) { failed('owner:' + clientIp(req)); return send(res, 401, OV.login({ error: 'Wrong password.' })); }
+  redirect(res, '/owner', { 'Set-Cookie': `osid=${encodeURIComponent(sign('owner::' + (Date.now() + 8 * 3600e3)))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}` });
+}, { mainOnly: true });
+route('POST', '/owner/logout', (req, res) => redirect(res, '/owner/login', { 'Set-Cookie': 'osid=; Path=/; Max-Age=0' }), { mainOnly: true });
+route('GET', '/owner', (req, res) => {
+  const clients = platform.list();
+  const rows = [{ client: null, name: brand.get().name, url: '/', currency: brand.get().currency, stats: db.stats() }];
+  for (const c of clients) {
+    let sum = null; if (c.status !== 'pending' && c.status !== 'rejected') { try { sum = siteSummary(c); } catch (e) { console.error(e); } }
+    rows.push({ client: c, name: c.business, url: `/${c.slug}/`, currency: sum ? sum.currency : '', stats: sum && sum.stats });
+  }
+  const soon = Date.now() + 7 * 86400e3;
+  send(res, 200, OV.dashboard({ rows, income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(),
+    expiringSoon: clients.filter(c => c.effective === 'active' && c.expires_at && Date.parse(c.expires_at) < soon).length, flash: ownerFlash(req, res), host: hostLabel(req) }));
+}, O);
+route('GET', '/owner/clients/:id', (req, res, { params }) => {
+  const c = platform.list().find(x => x.id === Number(params.id));
+  if (!c) return redirect(res, '/owner', flashCookie('error', 'Client not found.'));
+  const sum = c.status === 'pending' || c.status === 'rejected' ? null : siteSummary(c);
+  send(res, 200, OV.client({ c, plans: platform.plans(), settings: platform.settings(), stats: sum && sum.stats, currency: sum && sum.currency,
+    payments: platform.payments(c.id), flash: ownerFlash(req, res), pending: platform.pendingCount(), host: hostLabel(req) }));
+}, O);
+route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
+  const id = Number(params.id); const c = platform.getById(id); const b = await readBody(req);
+  const back = (type, msg) => redirect(res, `/owner/clients/${id}`, flashCookie(type, msg));
+  if (!c) return redirect(res, '/owner', flashCookie('error', 'Client not found.'));
+  try {
+    switch (params.action) {
+      case 'approve': platform.approve(id, { plan: b.plan, days: b.days }); return back('ok', `${c.business} is live at /${c.slug}/.`);
+      case 'reject': platform.setStatus(id, 'rejected'); return back('ok', 'Sign-up rejected.');
+      case 'suspend': platform.setStatus(id, 'suspended'); return back('ok', 'Site suspended. Their pages are offline.');
+      case 'activate': platform.setStatus(id, 'active'); return back('ok', 'Site reactivated.');
+      case 'payment': platform.recordPayment(id, { amount: b.amount, days: b.days, note: b.note }); return back('ok', 'Payment saved. Paid-until date extended.');
+      case 'expiry': platform.setExpiry(id, b.date); return back('ok', 'Paid-until date changed.');
+      case 'plan': platform.setPlan(id, b.plan); return back('ok', 'Plan changed. It applies straight away.');
+      case 'notes': platform.setNotes(id, b.notes); return back('ok', 'Notes saved.');
+      case 'password': platform.setPassword(id, b.password); return back('ok', 'New admin password set. Send it to the client.');
+      case 'loginas': {
+        const cookie = tenant.run(siteCtx(c), () => adminCookie());
+        return redirect(res, `/${c.slug}/admin`, { 'Set-Cookie': cookie });
+      }
+      case 'delete':
+        if (String(b.confirm || '').trim().toLowerCase() !== c.slug) return back('error', `Type ${c.slug} to confirm deleting.`);
+        db.deleteTenantData(c.slug); platform.remove(id); brand.forget(c.slug);
+        return redirect(res, '/owner', flashCookie('ok', `${c.business} deleted.`));
+      default: return send(res, 404, 'Not found', 'text/plain');
+    }
+  } catch (e) { back('error', e.message); }
+}, O);
+route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount() })), O);
+route('POST', '/owner/plans', async (req, res) => {
+  try { platform.savePlans(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans', flashCookie('error', e.message)); }
+  redirect(res, '/owner/plans', flashCookie('ok', 'Plans saved.'));
+}, O);
+route('POST', '/owner/settings', async (req, res) => {
+  try { platform.saveSettings(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans', flashCookie('error', e.message)); }
+  redirect(res, '/owner/plans', flashCookie('ok', 'Settings saved.'));
+}, O);
+
 // ---------- server ----------
 const STATIC = path.join(__dirname, 'public');
+// Requests under /<name>/ belong to that client's site; everything else is the main (Blue Hub) site.
+function handle(req, res) {
+  const url = new URL(req.url, 'http://x');
+  let pathname = url.pathname;
+  const m = /^\/([a-z0-9-]+)(\/.*)?$/.exec(pathname);
+  if (m && !tenant.RESERVED.has(m[1])) {
+    const c = platform.get(m[1]);
+    if (c) {
+      if (!m[2]) return redirect(res, `/${c.slug}/${url.search}`);
+      const t = { slug: c.slug, base: '/' + c.slug, main: false, record: c, features: platform.featuresFor(c) };
+      return tenant.run(t, () => dispatch(req, res, url, m[2]));
+    }
+  }
+  return dispatch(req, res, url, pathname);
+}
+async function dispatch(req, res, url, pathname) {
+  const t = tenant.ctx();
+  if (pathname === '/static/style.css') return send(res, 200, brand.themedCss(), 'text/css; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+  if (pathname.startsWith('/static/')) {
+    const file = path.join(STATIC, path.normalize(pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
+    if (!file.startsWith(STATIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
+    return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.js':'text/javascript','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
+  }
+  // A client site that isn't live (awaiting approval, suspended, expired) shows a notice instead. You (the owner) can still look in.
+  if (!t.main) {
+    const status = platform.effectiveStatus(t.record);
+    if (status !== 'active' && !isOwner(req) && !pathname.startsWith('/brand/') && pathname !== '/healthz')
+      return send(res, pathname.startsWith('/api/') ? 403 : 503, pathname.startsWith('/api/') ? JSON.stringify({ ok: false, error: 'Site not active' }) : OV.unavailable({ c: t.record, status, adminPath: pathname.startsWith('/admin'), settings: platform.settings() }),
+        pathname.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+  }
+  for (const r of routes) {
+    const m = (r.method === req.method || (req.method === 'HEAD' && r.method === 'GET')) && pathname.match(r.re);
+    if (!m) continue;
+    if (r.mainOnly && !t.main) continue;
+    if (r.clientOnly && t.main) continue;
+    if (r.owner && !isOwner(req)) return redirect(res, '/owner/login');
+    if (r.admin && !isAdmin(req)) return redirect(res, '/admin/login');
+    if (r.feature && !tenant.has(r.feature)) return req.method === 'GET'
+      ? send(res, 403, OV.upgrade({ feature: r.feature, title: r.title, plans: platform.plans(), settings: platform.settings() }))
+      : redirect(res, '/admin/account', flashCookie('error', `${tenant.FEATURES[r.feature]} isn't included in your plan.`));
+    return await r.handler(req, res, { params: m.groups || {}, query: Object.fromEntries(url.searchParams) });
+  }
+  send(res, 404, V.portal({ error: 'Page not found.', plans: [], params: {} }));
+}
 const server = http.createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/static/style.css') return send(res, 200, brand.themedCss(), 'text/css; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
-    if (url.pathname.startsWith('/static/')) {
-      const file = path.join(STATIC, path.normalize(url.pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
-      if (!file.startsWith(STATIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
-      return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.js':'text/javascript','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
-    }
-    for (const r of routes) {
-      const m = (r.method === req.method || (req.method === 'HEAD' && r.method === 'GET')) && url.pathname.match(r.re);
-      if (!m) continue;
-      if (r.admin && !isAdmin(req)) return redirect(res, '/admin/login');
-      return await r.handler(req, res, { params: m.groups || {}, query: Object.fromEntries(url.searchParams) });
-    }
-    send(res, 404, V.portal({ error: 'Page not found.', plans: [], params: {} }));
-  } catch (e) { console.error(e); if (!res.headersSent) send(res, 500, 'Something went wrong', 'text/plain'); }
+  try { await handle(req, res); }
+  catch (e) { console.error(e); if (!res.headersSent) send(res, 500, 'Something went wrong', 'text/plain'); }
 });
-server.listen(PORT, () => console.log(`WiFi voucher system running on http://localhost:${PORT}  (admin: /admin)`));
+server.listen(PORT, () => console.log(`WiFi voucher system running on http://localhost:${PORT}  (admin: /admin, control panel: /owner)`));

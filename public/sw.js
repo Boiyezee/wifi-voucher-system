@@ -5,16 +5,18 @@
 //    response isn't from our app), the cached /loading page is shown. It waits for
 //    the server to wake, then reloads the page the person asked for.
 // Pages are never served from cache: voucher status must always be live.
-const CACHE = 'bluehub-v5';
+const BASE = '';               // the site's address prefix (set by the server; '' for the main site)
+const CACHE = 'bluehub-v6' + BASE;
 const PRECACHE = ['/loading'];   // the loading screen inlines its own logo and colours
 const SLOW_MS = 3000;          // wait this long for a normal page before showing the loader
 let warmUntil = 0;             // after the server answers, skip the loader for a while
+const MAIN_PATHS = /^\/(admin|buy|order|status|redeem|loading|offline|healthz|static|brand|qr\.svg)(\/|$|\?)/;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k.replace(/^bluehub-v\d+/, '') === BASE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -35,6 +37,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;                      // form posts go straight through
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  // The main site's worker leaves client sites (/<name>/...) and the control panel alone
+  if (!BASE && /^\/[^/]+(\/|$)/.test(url.pathname) && !MAIN_PATHS.test(url.pathname)) return;
 
   if (url.pathname === '/healthz') {                     // the loader polls this
     e.respondWith(fetch(req).then(markWarm));

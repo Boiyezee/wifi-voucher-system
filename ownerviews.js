@@ -1,0 +1,275 @@
+// Control panel (owner) pages, the public client sign-up page, and client-site status pages.
+const V = require('./views');
+const { esc, layout, fmtDate } = V;
+const tenant = require('./tenant');
+
+const num = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const cash = (cur, n) => `${esc(cur)} ${num(n)}`;
+const STATUS = { active: ['active', 'Active'], pending: ['unused', 'Awaiting approval'], expired: ['expired', 'Expired'],
+  suspended: ['revoked', 'Suspended'], rejected: ['revoked', 'Rejected'] };
+const statusBadge = s => { const [cls, label] = STATUS[s] || ['unused', s]; return `<span class="badge ${cls}">${label}</span>`; };
+const day = iso => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const daysLeft = iso => iso ? Math.ceil((Date.parse(iso) - Date.now()) / 86400e3) : null;
+const PERIODS = [[30, '1 month'], [90, '3 months'], [180, '6 months'], [365, '1 year']];
+const waLink = (intl, text) => `https://wa.me/${esc(intl)}?text=${encodeURIComponent(text)}`;
+const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
+
+function topbar(title, pending) {
+  const items = [['/owner', 'Overview'], ['/owner/plans', 'Plans & settings']];
+  return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
+<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}</a>`).join('')}<a href="/signup" target="_blank" rel="noopener">Sign-up page ↗</a></nav>
+<form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
+}
+const page = (title, body, { flash, pending } = {}) => layout(title, body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
+
+function login({ error }) {
+  return layout('Sign in', `
+<div class="auth-card">
+  <h1>Control Panel</h1>
+  <p class="auth-sub">Owner sign-in for ${esc(V.BRAND)}</p>
+  ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
+  <form method="post" action="/owner/login">
+    <label for="password">Owner password</label>
+    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autofocus autocomplete="current-password">
+    <button class="auth-btn">Sign In</button>
+  </form>
+  <p class="auth-note">Owner access only.</p>
+</div>`, { bodyClass: 'auth', docTitle: 'Control Panel' });
+}
+
+// rows: [{ client|null (null = your own site), name, url, currency, stats|null, pendingPayments }]
+function dashboard({ rows, income, settings, pending, expiringSoon, flash, host }) {
+  const totals = {};
+  for (const r of rows) if (r.stats) { const t = totals[r.currency] ||= { today: 0, all: 0, n: 0 }; t.today += r.stats.revenueToday; t.all += r.stats.revenue; t.n += r.stats.soldToday; }
+  const active = rows.filter(r => r.client && r.client.effective === 'active').length;
+  const totalList = Object.entries(totals);
+  return page('Overview', `
+<h1>Overview</h1>
+<div class="tiles">
+  <div class="tile"><span>Active client sites</span><b>${active}</b><small>${rows.length - 1} clients in total</small></div>
+  <div class="tile${pending ? ' tile-alert' : ''}"><span>Awaiting approval</span><b>${pending}</b></div>
+  <div class="tile${expiringSoon ? ' tile-warn' : ''}"><span>Expiring in 7 days</span><b>${expiringSoon}</b></div>
+  <div class="tile"><span>Your income this month</span><b>${cash(settings.currency, income.month)}</b><small>${cash(settings.currency, income.total)} all time</small></div>
+  <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
+</div>
+<div class="card table-card owner-clients"><table>
+<thead><tr><th>Business</th><th>Address</th><th>Plan</th><th>Status</th><th>Paid until</th><th>Sales today</th><th>Total sales</th><th></th></tr></thead>
+<tbody>${rows.map(r => {
+    const c = r.client; const left = c ? daysLeft(c.expires_at) : null;
+    return `<tr class="${c && c.status === 'pending' ? 'row-pending' : ''}">
+  <td><b>${esc(r.name)}</b>${c ? `<div class="small muted">${esc(c.contact_name)} · ${esc(c.phone)}</div>` : '<div class="small muted">Your own site</div>'}</td>
+  <td class="small"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(host + r.url)}</a></td>
+  <td>${c ? esc(c.planName) : 'All features'}</td>
+  <td>${c ? statusBadge(c.effective) : statusBadge('active')}</td>
+  <td class="small">${c ? (c.expires_at ? `${day(c.expires_at)}${c.effective === 'active' && left <= 7 ? ` <span class="soon">(${left}d)</span>` : ''}` : '—') : 'Always'}</td>
+  <td>${r.stats ? cash(r.currency, r.stats.revenueToday) : '—'}</td>
+  <td>${r.stats ? cash(r.currency, r.stats.revenue) : '—'}</td>
+  <td class="owner-act">${c ? `<a class="btn" href="/owner/clients/${c.id}">${c.status === 'pending' ? 'Review' : 'Manage'}</a>` : `<a class="btn" href="/admin" target="_blank" rel="noopener">Open admin</a>`}</td></tr>`;
+  }).join('')}</tbody>
+</table></div>
+${rows.length === 1 ? `<p class="muted">No clients yet. Share your sign-up page: <a href="/signup" target="_blank" rel="noopener">${esc(host)}/signup</a></p>` : ''}`, { flash, pending });
+}
+
+function client({ c, plans, settings, stats, currency, payments, flash, pending, host }) {
+  const eff = c.effective; const url = `/${c.slug}/`;
+  const planOpts = sel => plans.map(p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.name)} — ${cash(settings.currency, p.price)}/month</option>`).join('');
+  const periodOpts = (withTrial) => (withTrial && Number(settings.trial_days) ? `<option value="${Number(settings.trial_days)}">Free trial (${Number(settings.trial_days)} days)</option>` : '') + PERIODS.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
+  const approveForm = `<form method="post" action="/owner/clients/${c.id}/approve" class="stack">
+      <label>Plan<select name="plan">${planOpts(c.plan)}</select></label>
+      <label>Paid for<select name="days">${periodOpts(true)}</select></label>
+      <button class="btn approve">Approve &amp; go live</button></form>`;
+  return page('Overview', `
+<p><a href="/owner">← All clients</a></p>
+<div class="owner-head"><h1>${esc(c.business)}</h1>${statusBadge(eff)}</div>
+<p class="muted"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(host + url)}</a> · admin at <a href="${esc(url)}admin" target="_blank" rel="noopener">${esc(host + url)}admin</a></p>
+${stats ? `<div class="tiles">
+  <div class="tile"><span>Sales today</span><b>${cash(currency, stats.revenueToday)}</b><small>${stats.soldToday} vouchers</small></div>
+  <div class="tile"><span>Total sales</span><b>${cash(currency, stats.revenue)}</b></div>
+  <div class="tile"><span>Active now</span><b>${stats.active}</b></div>
+  <div class="tile"><span>Unused stock</span><b>${stats.unused}</b></div>
+</div>` : ''}
+<div class="grid2">
+  <section class="card">
+    <h2>${c.status === 'pending' ? 'Approve this client' : c.status === 'rejected' ? 'Rejected' : 'Billing'}</h2>
+    ${c.status === 'pending' ? `${approveForm}
+      <form method="post" action="/owner/clients/${c.id}/reject" onsubmit="return confirm('Reject ${esc(c.business)}?')"><button class="btn reject">Reject</button></form>`
+    : c.status === 'rejected' ? `<p class="muted">This sign-up was rejected. You can still approve it.</p>${approveForm}`
+    : `<p>Paid until <b>${day(c.expires_at)}</b>${eff === 'expired' ? ' <span class="soon">(expired)</span>' : c.expires_at ? ` <span class="muted">(${daysLeft(c.expires_at)} days left)</span>` : ''}</p>
+      <form method="post" action="/owner/clients/${c.id}/payment" class="stack">
+        <h3>Record a payment</h3>
+        <div class="brand-row"><label>Amount (${esc(settings.currency)})<input type="number" name="amount" min="0" step="0.01" value="${esc(String((plans.find(p => p.id === c.plan) || {}).price ?? ''))}" required></label>
+        <label>Covers<select name="days">${periodOpts(false)}</select></label></div>
+        <label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. MoMo txn 12345"></label>
+        <button class="btn primary">Save payment &amp; extend</button>
+      </form>
+      <form method="post" action="/owner/clients/${c.id}/expiry" class="stack inline-form">
+        <label>Or set paid-until date<input type="date" name="date" value="${c.expires_at ? esc(c.expires_at.slice(0, 10)) : ''}" required></label><button class="btn">Set date</button></form>
+      <form method="post" action="/owner/clients/${c.id}/plan" class="stack inline-form">
+        <label>Plan<select name="plan">${planOpts(c.plan)}</select></label><button class="btn">Change plan</button></form>
+      ${c.status === 'suspended'
+        ? `<form method="post" action="/owner/clients/${c.id}/activate"><button class="btn approve">Reactivate site</button></form>`
+        : `<form method="post" action="/owner/clients/${c.id}/suspend" onsubmit="return confirm('Suspend ${esc(c.business)}? Their WiFi sign-in page and admin go offline until you reactivate.')"><button class="btn reject">Suspend site</button></form>`}`}
+  </section>
+  <section class="card">
+    <h2>Client</h2>
+    <dl class="owner-dl">
+      <dt>Contact</dt><dd>${esc(c.contact_name)}</dd>
+      <dt>Phone</dt><dd>${esc(c.phone)} · <a href="${waLink(c.phone.replace(/^0/, '231'), `Hello ${c.contact_name}, `)}" target="_blank" rel="noopener">WhatsApp</a></dd>
+      <dt>Email</dt><dd>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '—'}</dd>
+      <dt>Signed up</dt><dd>${fmtDate(c.created_at)}</dd>
+      <dt>Plan</dt><dd>${esc(c.planName)}</dd>
+      ${c.api_key ? `<dt>Router API key</dt><dd><code class="owner-key">${esc(c.api_key)}</code></dd>` : ''}
+    </dl>
+    ${c.status !== 'pending' && c.status !== 'rejected' ? `<form method="post" action="/owner/clients/${c.id}/loginas" target="_blank"><button class="btn primary">Open their admin ↗</button></form>` : ''}
+    <form method="post" action="/owner/clients/${c.id}/notes" class="stack"><label>Private notes<textarea name="notes" rows="3" maxlength="1000">${esc(c.notes || '')}</textarea></label><button class="btn">Save notes</button></form>
+    <form method="post" action="/owner/clients/${c.id}/password" class="stack inline-form"><label>Set a new admin password for them<input type="password" name="password" minlength="8" autocomplete="new-password" required></label><button class="btn">Set password</button></form>
+  </section>
+</div>
+<div class="grid2">
+  <section class="card table-card"><h2>Payments from this client</h2><table>
+    <thead><tr><th>Date</th><th>Amount</th><th>Covers</th><th>Note</th></tr></thead>
+    <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td>${cash(settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No payments recorded yet.</td></tr>'}</tbody>
+  </table></section>
+  <section class="card danger-zone"><h2>Delete client</h2>
+    <p class="small muted">Deletes the site and all its vouchers, sales and settings for good. Type <b>${esc(c.slug)}</b> to confirm.</p>
+    <form method="post" action="/owner/clients/${c.id}/delete" class="stack inline-form"><input name="confirm" autocomplete="off" aria-label="Type ${esc(c.slug)} to confirm" placeholder="${esc(c.slug)}"><button class="btn reject">Delete forever</button></form>
+  </section>
+</div>`, { flash, pending });
+}
+
+function plansPage({ plans, settings, flash, pending }) {
+  return page('Plans & settings', `
+<h1>Plans &amp; settings</h1>
+<form method="post" action="/owner/plans" class="card table-card owner-plans">
+  <h2>Client plans</h2>
+  <p class="small muted">What each plan includes. Changes apply to every client on that plan straight away. Every plan includes vouchers, printing, the sign-in page, WiFi admin and the router connection.</p>
+  <table><thead><tr><th>Plan</th>${plans.map(p => `<th><input name="${p.id}_name" value="${esc(p.name)}" maxlength="30" aria-label="Plan name"></th>`).join('')}</tr></thead>
+  <tbody>
+    <tr><td>Price per month (${esc(settings.currency)})</td>${plans.map(p => `<td><input type="number" name="${p.id}_price" min="0" step="0.01" value="${esc(p.price)}" aria-label="${esc(p.name)} price" required></td>`).join('')}</tr>
+    ${Object.entries(tenant.FEATURES).map(([f, label]) => `<tr><td>${esc(label)}</td>${plans.map(p => `<td><label class="owner-check"><input type="checkbox" name="${p.id}_${f}" value="1"${p.features[f] ? ' checked' : ''}><span class="sr">${esc(p.name)}: ${esc(label)}</span></label></td>`).join('')}</tr>`).join('')}
+  </tbody></table>
+  <button class="btn primary">Save plans</button>
+</form>
+<section class="card">
+  <h2>Settings</h2>
+  <form method="post" action="/owner/settings" class="stack">
+    <div class="brand-row">
+      <label>Billing currency<input name="currency" value="${esc(settings.currency)}" maxlength="5" required></label>
+      <label>Free trial for new clients (days, 0 = none)<input type="number" name="trial_days" min="0" max="90" value="${esc(settings.trial_days)}" required></label>
+    </div>
+    <div class="brand-row">
+      <label>Your contact number (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
+      <label>Same number with country code (WhatsApp)<input name="contact_intl" value="${esc(settings.contact_intl)}" maxlength="15" inputmode="numeric"></label>
+    </div>
+    <button class="btn primary">Save settings</button>
+  </form>
+</section>`, { flash, pending });
+}
+
+// ---------- public sign-up ----------
+function featureList(p) {
+  return `<ul class="su-feats">${Object.entries(tenant.FEATURES).map(([f, l]) => `<li class="${p.features[f] ? 'yes' : 'no'}">${p.features[f] ? '✓' : '✕'} ${esc(l)}</li>`).join('')}</ul>`;
+}
+function signup({ plans, settings, values = {}, error, host }) {
+  const v = k => esc(values[k] || '');
+  const sel = values.plan || (plans[1] || plans[0]).id;
+  return layout('Get your WiFi voucher site', `
+<div class="auth-card su-card">
+  <h1>Get your own WiFi voucher site</h1>
+  <p class="auth-sub">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${Number(settings.trial_days) ? ` First ${Number(settings.trial_days)} days free.` : ''}</p>
+  ${error ? `<div class="auth-error" role="alert">${esc(error)}</div>` : ''}
+  <form method="post" action="/signup" class="su-form" novalidate>
+    <label for="su-biz">Business name</label>
+    <input id="su-biz" name="business" value="${v('business')}" maxlength="40" required placeholder="e.g. GreenWave WiFi">
+    <label for="su-slug">Your site address</label>
+    <div class="su-addr"><span>${esc(host)}/</span><input id="su-slug" name="slug" value="${v('slug')}" maxlength="30" required placeholder="greenwave" autocapitalize="none" spellcheck="false" pattern="[a-z0-9-]{3,30}"></div>
+    <p class="su-hint">Lowercase letters, numbers and dashes. Your customers will open this address.</p>
+    <label for="su-name">Your name</label>
+    <input id="su-name" name="contact_name" value="${v('contact_name')}" maxlength="60" required autocomplete="name">
+    <div class="su-two">
+      <div><label for="su-phone">Mobile number</label><input id="su-phone" name="phone" value="${v('phone')}" inputmode="tel" required placeholder="0881234567" autocomplete="tel"></div>
+      <div><label for="su-email">Email (optional)</label><input id="su-email" type="email" name="email" value="${v('email')}" maxlength="100" autocomplete="email"></div>
+    </div>
+    <fieldset class="su-plans"><legend>Choose a plan</legend>
+      ${plans.map(p => `<label class="su-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p.id === sel ? ' checked' : ''}>
+        <span class="su-plan-box"><b>${esc(p.name)}</b><span class="su-price">${cash(settings.currency, p.price)}<small>/month</small></span>${featureList(p)}</span></label>`).join('')}
+    </fieldset>
+    <div class="su-two">
+      <div><label for="su-pw">Admin password</label><input id="su-pw" type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="8+ characters"></div>
+      <div><label for="su-pw2">Repeat password</label><input id="su-pw2" type="password" name="password2" minlength="8" required autocomplete="new-password"></div>
+    </div>
+    <button class="auth-btn">Create my site</button>
+  </form>
+  <p class="auth-note">We check every new site before it goes live. You pay after approval.</p>
+</div>
+<script>
+(function(){ var biz = document.getElementById('su-biz'), slug = document.getElementById('su-slug'), touched = !!slug.value;
+  slug.addEventListener('input', function(){ touched = true; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); });
+  biz.addEventListener('input', function(){ if (!touched) slug.value = biz.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); });
+})();
+</script>`, { bodyClass: 'auth su', docTitle: V.BRAND });
+}
+function signupDone({ c, settings, host }) {
+  return layout('Thank you', `
+<div class="auth-card su-card su-done">
+  <div class="su-tick" aria-hidden="true">✓</div>
+  <h1>Thanks, ${esc(c.contact_name.split(' ')[0])}!</h1>
+  <p class="auth-sub">Your site <b>${esc(host)}/${esc(c.slug)}</b> has been created and is waiting for approval. We'll contact you on <b>${esc(c.phone)}</b>.</p>
+  <p>Once approved, sign in at <b>${esc(host)}/${esc(c.slug)}/admin</b> with the password you chose.</p>
+  ${settings.contact_intl ? `<a class="auth-btn su-wa" href="${waLink(settings.contact_intl, `Hello, I just signed up for a WiFi voucher site: ${c.business} (${c.slug}).`)}" target="_blank" rel="noopener">${ICON_WA} Message us on WhatsApp</a>` : ''}
+</div>`, { bodyClass: 'auth su', docTitle: V.BRAND });
+}
+
+// ---------- client site not available ----------
+function unavailable({ c, status, adminPath, settings }) {
+  const contact = settings.contact_intl ? `<a class="auth-btn su-wa" href="${waLink(settings.contact_intl, `Hello, this is ${c.business} (${c.slug}). `)}" target="_blank" rel="noopener">${ICON_WA} Contact us${settings.contact_local ? ' · ' + esc(settings.contact_local) : ''}</a>` : '';
+  if (adminPath) {
+    const msg = {
+      pending: ['Waiting for approval', 'Your site has been created. We\'ll switch it on as soon as it\'s approved.'],
+      suspended: ['Site suspended', 'This site has been suspended. Please get in touch to switch it back on.'],
+      expired: ['Subscription ended', `Your subscription ended on ${day(c.expires_at)}. Renew to switch your site back on. Your vouchers and settings are kept.`],
+      rejected: ['Not approved', 'This sign-up was not approved. Please get in touch if you think this is a mistake.'],
+    }[status] || ['Unavailable', 'This site is not available.'];
+    return layout(msg[0], `<div class="auth-card su-card"><h1>${esc(msg[0])}</h1><p class="auth-sub">${esc(c.business)}</p><p>${esc(msg[1])}</p>${contact}</div>`, { bodyClass: 'auth su' });
+  }
+  return layout('Unavailable', `<div class="v-card"><img class="v-logo" src="${V.brand.url('logo.png')}" alt="">
+<h1 class="v-title">NOT AVAILABLE</h1><p class="v-sub">${esc(c.business)} WiFi sign-in isn't available right now. Please ask the attendant.</p></div>`, { bodyClass: 'voucher' });
+}
+
+// ---------- client admin: Account + upgrade ----------
+function account({ c, plan, plans, settings, flash }) {
+  const st = c.effective;
+  return layout('Account', `
+<h1>Account</h1>
+<div class="grid2">
+  <section class="card">
+    <h2>Your plan: ${esc(plan.name)}</h2>
+    <p>${statusBadge(st)} ${c.expires_at ? `Paid until <b>${day(c.expires_at)}</b> (${Math.max(0, daysLeft(c.expires_at))} days left)` : ''}</p>
+    ${featureList(plan)}
+    <p class="small muted">Other plans: ${plans.filter(p => p.id !== plan.id).map(p => `${esc(p.name)} (${cash(settings.currency, p.price)}/month)`).join(', ')}</p>
+    ${settings.contact_intl ? `<a class="btn primary" href="${waLink(settings.contact_intl, `Hello, this is ${c.business} (${c.slug}). I'd like to renew / change my plan.`)}" target="_blank" rel="noopener">Renew or upgrade on WhatsApp</a>` : ''}
+    ${c.api_key ? `<h3>Router API key</h3><p class="small muted">For connecting your router. Keep it secret.</p><code class="owner-key">${esc(c.api_key)}</code>` : ''}
+  </section>
+  <section class="card">
+    <h2>Change password</h2>
+    <form method="post" action="/admin/account/password" class="stack">
+      <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+      <label>New password<input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+      <label>Repeat new password<input type="password" name="password2" minlength="8" required autocomplete="new-password"></label>
+      <button class="btn primary">Change password</button>
+    </form>
+  </section>
+</div>`, { admin: true, flash });
+}
+function upgrade({ feature, title, plans, settings }) {
+  const withIt = plans.filter(p => p.features[feature]);
+  return layout(title, `
+<h1>${esc(title)}</h1>
+<section class="card upgrade-card">
+  <h2>🔒 ${esc(tenant.FEATURES[feature])} isn't in your plan</h2>
+  <p>${withIt.length ? `Available on: ${withIt.map(p => `<b>${esc(p.name)}</b> (${cash(settings.currency, p.price)}/month)`).join(', ')}.` : 'Not available on any plan right now.'}</p>
+  <a class="btn primary" href="/admin/account">See your plan</a>
+</section>`, { admin: true });
+}
+
+module.exports = { login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

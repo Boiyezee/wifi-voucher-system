@@ -11,6 +11,7 @@ const mmLogo = (m, size, cls = 'mm-logo') => `<img class="${cls}" src="${METHODS
 
 // Which methods are switched on and have a receiving number
 function enabledMethods(settings) {
+  if (!V.tenant.has('mobile_money')) return [];
   return Object.keys(METHODS).filter(m => settings[`${m}_enabled`] === '1' && (settings[`${m}_number`] || '').trim());
 }
 

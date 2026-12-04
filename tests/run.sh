@@ -1,8 +1,10 @@
 #!/bin/sh
-# Runs the end-to-end tests against a throwaway server + database.
+# Runs the end-to-end tests against throwaway servers + databases.
 set -e
 cd "$(dirname "$0")/.."
-DB=$(mktemp -d)/test.db
-DB_PATH="$DB" ADMIN_PASSWORD=test API_KEY=k123 PORT=5599 node --no-warnings server.js >/dev/null 2>&1 &
-PID=$!; trap 'kill $PID' EXIT; sleep 1.5
-node --no-warnings tests/e2e.mjs http://localhost:5599 "$DB"
+start() { DB_PATH="$1" ADMIN_PASSWORD=test OWNER_PASSWORD=ownerpw API_KEY=k123 PORT=$2 node --no-warnings server.js >/dev/null 2>&1 & }
+DB1=$(mktemp -d)/test.db; start "$DB1" 5599; P1=$!
+DB2=$(mktemp -d)/test.db; start "$DB2" 5598; P2=$!
+trap 'kill $P1 $P2' EXIT; sleep 1.5
+echo "Voucher site:"; node --no-warnings tests/e2e.mjs http://localhost:5599 "$DB1"
+echo "Control Panel + client sites:"; node --no-warnings tests/saas.mjs http://localhost:5598 "$DB2"

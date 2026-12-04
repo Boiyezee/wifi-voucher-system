@@ -7,7 +7,8 @@ const PRESETS = [
   ['Crimson', '#7a0c1e', '#ffd166'], ['Ocean', '#064e5a', '#ffd60a'], ['Charcoal', '#1f2937', '#22d3ee'],
 ];
 
-function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash }) {
+function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canColours = true, canLogo = true }) {
+  const lock = what => `<p class="brand-lock">🔒 ${what} isn't included in your plan. See <a href="/admin/account">Account</a> to upgrade.</p>`;
   return layout('Branding', `
 <h1>Branding</h1>
 <p class="muted lead">Change the business name, colours, logo and background for the whole site, including the customer pages, the installed app, the QR code and the loading screen. Changes go live straight away; customers see them the next time a page loads.</p>
@@ -21,8 +22,9 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash }) {
         <label>Contact number (shown)<input name="contact_local" value="${esc(b.contact_local)}" maxlength="16" inputmode="tel" placeholder="0880220132"></label>
       </div>
       <label>Contact number with country code (for WhatsApp &amp; Call)<input name="contact_intl" value="${esc(b.contact_intl)}" maxlength="15" inputmode="numeric" placeholder="231880220132"></label>
-      <fieldset class="brand-colours">
-        <legend>Colours</legend>
+      ${canColours ? '' : `<input type="hidden" name="primary" value="${esc(b.primary)}"><input type="hidden" name="accent" value="${esc(b.accent)}">`}
+      <fieldset class="brand-colours"${canColours ? '' : ' disabled'}>
+        <legend>Colours</legend>${canColours ? '' : lock('Custom colours')}
         <div class="brand-presets" role="group" aria-label="Ready-made colour pairs">
           ${PRESETS.map(([n, p, a]) => `<button type="button" class="brand-preset" data-p="${p}" data-a="${a}" title="${n}" aria-label="${n} colours"><span style="background:${p}"></span><span style="background:${a}"></span><small>${n}</small></button>`).join('')}
         </div>
@@ -59,7 +61,8 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash }) {
       <img src="${V.brand.url('logo.png')}" alt="Current logo" class="brand-logo-now">
       <div>
         <p class="small muted">A square PNG with a transparent background works best (at least 512×512). The app icons, iPhone icon and the logo in the middle of the QR code are made from it automatically.</p>
-        <input type="file" id="logo-file" accept="image/png,image/jpeg" aria-label="Choose a logo image">
+        ${canLogo ? '' : lock('Your own logo')}
+        <input type="file" id="logo-file"${canLogo ? '' : ' disabled'} accept="image/png,image/jpeg" aria-label="Choose a logo image">
         <div class="brand-upload-row"><button type="button" class="btn primary" id="logo-upload" disabled>Upload logo</button>
         ${hasLogo ? `<form method="post" action="/admin/branding/reset-images" onsubmit="return confirm('Go back to the built-in logo?')"><input type="hidden" name="which" value="logo"><button class="btn">Use built-in logo</button></form>` : ''}</div>
         <p class="small brand-msg" id="logo-msg" role="status" aria-live="polite"></p>
@@ -73,7 +76,8 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash }) {
       <img src="${V.brand.url('bg.jpg')}" alt="Current background" class="brand-bg-now">
       <div>
         <p class="small muted">Shown behind the customer sign-in pages and the admin sign-in. A landscape photo works best; it's resized automatically.</p>
-        <input type="file" id="bg-file" accept="image/jpeg,image/png" aria-label="Choose a background photo">
+        ${canLogo ? '' : lock('Your own background photo')}
+        <input type="file" id="bg-file"${canLogo ? '' : ' disabled'} accept="image/jpeg,image/png" aria-label="Choose a background photo">
         <div class="brand-upload-row"><button type="button" class="btn primary" id="bg-upload" disabled>Upload background</button>
         ${hasBg ? `<form method="post" action="/admin/branding/reset-images" onsubmit="return confirm('Go back to the built-in background?')"><input type="hidden" name="which" value="background"><button class="btn">Use built-in photo</button></form>` : ''}</div>
         <p class="small brand-msg" id="bg-msg" role="status" aria-live="polite"></p>

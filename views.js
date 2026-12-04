@@ -2,14 +2,12 @@
 // Branding (name, currency, contact, colours, images) lives in brand.js and can change at runtime
 // from the admin Branding page; these module variables always hold the current values.
 const brand = require('./brand');
-let BRAND, CURRENCY, CONTACT_LOCAL, CONTACT_INTL, THEME;
-function syncBrand(b) { BRAND = b.name; CURRENCY = b.currency; CONTACT_LOCAL = b.contact_local; CONTACT_INTL = b.contact_intl; THEME = b; }
-syncBrand(brand.get()); brand.onChange(syncBrand);
+const tenant = require('./tenant');
 
 const CSS_BASE_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
-const cssV = () => CSS_BASE_V + THEME.version;
+const cssV = () => CSS_BASE_V + brand.get().version;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+const money = n => `${brand.get().currency} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
   : m % 10080 === 0 ? `${m / 10080} week${m > 10080 ? 's' : ''}`
   : m % 1440 === 0 ? `${m / 1440} day${m > 1440 ? 's' : ''}`
@@ -68,25 +66,25 @@ const ANN_SCRIPT = `<script>
 })();
 </script>`;
 
-function layout(title, body, { admin = false, flash, bodyClass } = {}) {
+function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · ${esc(BRAND)}</title>
+<title>${esc(title)} · ${esc(docTitle || brand.get().name)}</title>
 <link rel="icon" href="${brand.url('logo.png')}">
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="${THEME.primary}">
+<meta name="theme-color" content="${brand.get().primary}">
 <link rel="apple-touch-icon" href="${brand.url('apple-touch-icon.png')}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="format-detection" content="telephone=no">
-<meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
+<meta name="apple-mobile-web-app-title" content="${esc(brand.get().name)}">
 <link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
-${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
-<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/branding', 'Branding']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
-<form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>` : ''}
+${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>Admin</span></a>
+<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+<form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
@@ -122,8 +120,8 @@ const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
   esc, money, fmtDuration, fmtDate, fmtRemaining, layout, badge, brand,
-  get BRAND() { return BRAND; }, get CURRENCY() { return CURRENCY; }, get CONTACT_LOCAL() { return CONTACT_LOCAL; },
-  get CONTACT_INTL() { return CONTACT_INTL; }, get THEME() { return THEME; },
+  get BRAND() { return brand.get().name; }, get CURRENCY() { return brand.get().currency; }, get CONTACT_LOCAL() { return brand.get().contact_local; },
+  get CONTACT_INTL() { return brand.get().contact_intl; }, get THEME() { return brand.get(); }, tenant,
   pendingCount: () => 0,          // replaced by server.js with the live count of payments waiting for review
 
   portal({ error, plans, params, publicUrl, payMethods = [] }) {
@@ -131,9 +129,9 @@ const views = {
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
 <div class="v-card">
-  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">SIGN IN</h1>
-  <p class="v-sub">Enter your ${esc(BRAND)} voucher code</p>
+  <p class="v-sub">Enter your ${esc(brand.get().name)} voucher code</p>
   ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
   <form method="post" action="/redeem" autocomplete="off">
     ${hidden}
@@ -156,13 +154,13 @@ ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
   `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
   <p>${payMethods.length ? 'Pay with mobile money above, or buy' : 'Buy'} a voucher from our attendant.</p></div>` : ''}
 <div class="v-contact">
-  <p>Need a voucher or help? Contact us on <b>${esc(CONTACT_LOCAL)}</b></p>
+  <p>Need a voucher or help? Contact us on <b>${esc(brand.get().contact_local)}</b></p>
   <div class="v-contact-btns">
-    <a class="v-wa" href="https://wa.me/${esc(CONTACT_INTL)}?text=${encodeURIComponent('Hello Blue Hub, I would like to buy a WiFi voucher.')}" target="_blank" rel="noopener">
+    <a class="v-wa" href="https://wa.me/${esc(brand.get().contact_intl)}?text=${encodeURIComponent('Hello ' + brand.get().name + ', I would like to buy a WiFi voucher.')}" target="_blank" rel="noopener">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.7a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.6-.3z"/></svg>
       WhatsApp
     </a>
-    <a class="v-call" href="tel:+${esc(CONTACT_INTL)}">
+    <a class="v-call" href="tel:+${esc(brand.get().contact_intl)}">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>
       Call
     </a>
@@ -174,9 +172,9 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   appBox(publicUrl) {
     return `<div class="v-app">
   <div class="v-qr">
-    <img src="/qr.svg?v=${THEME.version}" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
+    <img src="/qr.svg?v=${brand.get().version}" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
     <p>Scan to open this page on another phone</p>
-    <a href="/qr.svg?download=1" download="${esc(BRAND.toLowerCase().replace(/\s+/g, '-'))}-qr.svg">Download QR code</a>
+    <a href="/qr.svg?download=1" download="${esc(brand.get().name.toLowerCase().replace(/\s+/g, '-'))}-qr.svg">Download QR code</a>
   </div>
   <div class="v-install" hidden>
     <button type="button" class="v-btn v-install-btn">INSTALL APP</button>
@@ -187,16 +185,16 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   <div class="ios-panel" role="dialog" aria-modal="true" aria-labelledby="ios-title">
     <button type="button" class="ios-close" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <img src="${brand.url('logo.png')}" alt="" class="ios-logo">
-    <h2 id="ios-title">Install ${esc(BRAND)}</h2>
+    <h2 id="ios-title">Install ${esc(brand.get().name)}</h2>
     <div class="ios-mode ios-mode-steps">
-      <p class="ios-lead">Add ${esc(BRAND)} to your home screen in 3 taps:</p>
+      <p class="ios-lead">Add ${esc(brand.get().name)} to your home screen in 3 taps:</p>
       <ol class="ios-steps">
         <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#0a84ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></span>
           <span>Tap the <b>Share</b> button <span class="ios-where"></span></span></li>
         <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1c1c1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span>
           <span>Scroll down and tap <b>Add to Home Screen</b></span></li>
         <li><span class="ios-ico ios-ico-add">Add</span>
-          <span>Tap <b>Add</b>. ${esc(BRAND)} appears on your home screen like an app.</span></li>
+          <span>Tap <b>Add</b>. ${esc(brand.get().name)} appears on your home screen like an app.</span></li>
       </ol>
     </div>
     <div class="ios-mode ios-mode-inapp" hidden>
@@ -208,7 +206,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
       <button type="button" class="v-btn ios-copy">COPY LINK</button>
     </div>
   </div>
-  <div class="ios-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="${THEME.accent}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+  <div class="ios-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="${brand.get().accent}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
 </div>
 <script>
 (function(){
@@ -246,7 +244,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   sheet.addEventListener('click', function(e){ if (e.target.closest('[data-close]')) closeSheet(); });
   sheet.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeSheet(); });
   sheet.querySelector('.ios-copy').addEventListener('click', function(){
-    var b = this, url = location.origin + '/';
+    var b = this, url = location.origin + '${tenant.base()}/';
     function done(){ b.textContent = 'LINK COPIED'; setTimeout(function(){ b.textContent = 'COPY LINK'; }, 2500); }
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fallback); else fallback();
     function fallback(){ var t = document.createElement('textarea'); t.value = url; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
@@ -263,14 +261,14 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
 
   offline() {
     return layout('Offline', `<div class="v-card"><img class="v-logo" src="${brand.url('logo.png')}" alt="">
-<h1 class="v-title">NO CONNECTION</h1><p class="v-sub">Connect to the ${esc(BRAND)} WiFi network, then try again.</p>
+<h1 class="v-title">NO CONNECTION</h1><p class="v-sub">Connect to the ${esc(brand.get().name)} WiFi network, then try again.</p>
 <button class="v-btn" onclick="location.reload()">RETRY</button></div>`, { bodyClass: 'voucher' });
   },
 
   connected({ voucher, firstUse, dst, routerLogin }) {
     return layout('Connected', `
 <div class="v-card">
-  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">YOU'RE ONLINE</h1>
   <p class="v-sub">${firstUse ? 'Your voucher is now active on this device.' : 'Welcome back.'}</p>
   <div class="v-timer" data-remaining="${voucher.remaining_seconds}">${fmtRemaining(voucher.remaining_seconds)}</div>
@@ -290,7 +288,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     const label = { unused: 'NOT USED YET', active: 'ACTIVE', expired: 'EXPIRED', revoked: 'DISABLED' };
     return layout('Check time', `
 <div class="v-card">
-  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">CHECK TIME</h1>
   ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
   ${voucher ? `<div class="v-status">
@@ -312,7 +310,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     return layout('Admin sign in', `
 <div class="auth-card">
   <h1>Sign In</h1>
-  <p class="auth-sub">Welcome to ${esc(BRAND)} Admin</p>
+  <p class="auth-sub">Welcome to ${esc(brand.get().name)} Admin</p>
   ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
   <form method="post" action="/admin/login">
     <label for="password">Password</label>
@@ -409,7 +407,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   <label>Name<input name="name" placeholder="e.g. 3 Hours" required></label>
   <label>Duration<span class="row"><input type="number" name="duration" min="1" value="3" required>
     <select name="unit"><option value="60">hours</option><option value="1">minutes</option><option value="1440">days</option><option value="10080">weeks</option><option value="43200">months (30d)</option></select></span></label>
-  <label>Price (${CURRENCY})<input type="number" step="0.01" min="0" name="price" required></label>
+  <label>Price (${brand.get().currency})<input type="number" step="0.01" min="0" name="price" required></label>
   <label>Data cap MB (optional)<input type="number" min="1" name="data_limit_mb" placeholder="Unlimited"></label>
   <button class="btn primary">Add plan</button>
 </form></section></div>`, { admin: true, flash });
@@ -420,7 +418,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head><body class="print">
 <div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
 <div class="sheet">${rows.map(v => `<div class="ticket">
-  <div class="t-brand">${esc(BRAND)}</div>
+  <div class="t-brand">${esc(brand.get().name)}</div>
   <div class="t-plan">${esc(v.plan_name)} · ${money(v.price)}</div>
   <div class="t-code">${esc(v.code)}</div>
   <div class="t-help">Connect to WiFi, open ${esc(portalUrl)} and enter the code. Valid ${fmtDuration(v.duration_minutes)} from first use · 1 device.</div>
