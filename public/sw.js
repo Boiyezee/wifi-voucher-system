@@ -6,11 +6,11 @@
 //    the server to wake, then reloads the page the person asked for.
 // Pages are never served from cache: voucher status must always be live.
 const BASE = '';               // the site's address prefix (set by the server; '' for the main site)
-const CACHE = 'bluehub-v6' + BASE;
+const CACHE = 'bluehub-v7' + BASE;
 const PRECACHE = ['/loading'];   // the loading screen inlines its own logo and colours
 const SLOW_MS = 3000;          // wait this long for a normal page before showing the loader
 let warmUntil = 0;             // after the server answers, skip the loader for a while
-const MAIN_PATHS = /^\/(admin|buy|order|status|redeem|loading|offline|healthz|static|brand|qr\.svg)(\/|$|\?)/;
+const MAIN_PATHS = /^\/(admin|agent|buy|order|status|redeem|loading|offline|healthz|static|brand|qr\.svg)(\/|$|\?)/;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

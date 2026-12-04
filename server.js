@@ -15,6 +15,8 @@ const BV = require('./brandviews');
 const tenant = require('./tenant');
 const platform = require('./platform');
 const OV = require('./ownerviews');
+const SV = require('./staffviews');
+const auth = require('./auth');
 V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
@@ -38,9 +40,30 @@ const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').
 const CK = tenant.cookieName;
 const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
 // Admin session: signed "admin:<site>:<expiry>", cookie named and scoped per site
-function isAdmin(req) { const v = unsign(cookies(req)[CK('sid')]); if (!v) return false; const [k, site, exp] = v.split(':');
-  return k === 'admin' && site === tenant.slug() && Number(exp) > Date.now(); }
-const adminCookie = () => `${CK('sid')}=${encodeURIComponent(sign(`admin:${tenant.slug()}:${Date.now() + 12 * 3600e3}`))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`;
+// uid: '0' = the site's admin, 'o' = you (platform owner) via "Open their admin", a number = a cashier
+function sessionUser(req) {
+  const v = unsign(cookies(req)[CK('sid')]); if (!v) return null;
+  const [k, site, exp, uid = '0'] = v.split(':');
+  if (k !== 'admin' || site !== tenant.slug() || !(Number(exp) > Date.now())) return null;
+  if (uid === '0') return { id: 0, role: 'admin', name: 'Admin', actor: 'admin' };
+  if (uid === 'o') return { id: 0, role: 'admin', name: 'Platform owner', actor: 'owner' };
+  if (!tenant.has('staff')) return null;
+  const u = db.getUser(Number(uid));
+  return u && u.role === 'cashier' && u.active ? { id: u.id, role: 'cashier', name: u.name, username: u.username, actor: 'cashier:' + u.username } : null;
+}
+function isAdmin(req) { const u = sessionUser(req); if (u) tenant.ctx().user = u; return !!u; }
+const adminCookie = (uid = '0') => `${CK('sid')}=${encodeURIComponent(sign(`admin:${tenant.slug()}:${Date.now() + 12 * 3600e3}:${uid}`))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`;
+// Reseller (agent) session
+function sessionAgent(req) {
+  const v = unsign(cookies(req)[CK('asid')]); if (!v || !tenant.has('agents')) return null;
+  const [k, site, exp, uid] = v.split(':');
+  if (k !== 'agent' || site !== tenant.slug() || !(Number(exp) > Date.now())) return null;
+  const u = db.getUser(Number(uid)); return u && u.role === 'agent' && u.active ? u : null;
+}
+const agentCookie = uid => `${CK('asid')}=${encodeURIComponent(sign(`agent:${tenant.slug()}:${Date.now() + 12 * 3600e3}:${uid}`))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`;
+// Activity log
+const actor = () => (tenant.ctx().user || {}).actor || 'admin';
+function act(req, action, detail, who) { try { db.logActivity(who || actor(), action, detail, clientIp(req)); } catch (e) { console.error(e); } }
 function isOwner(req) { const v = unsign(cookies(req).osid); return !!v && v.startsWith('owner::') && Number(v.slice(7)) > Date.now(); }
 
 const REWRITE = /^(text\/html|text\/css|text\/javascript|application\/manifest)/;
@@ -224,40 +247,53 @@ route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
 // Admin auth
 route('GET', '/admin/login', (req, res) => send(res, 200, V.login({})));
 route('POST', '/admin/login', async (req, res) => {
-  const { password = '' } = await readBody(req);
+  const { password = '', username = '' } = await readBody(req);
   if (limited('admin:' + clientIp(req))) return send(res, 429, V.login({ error: 'Too many attempts. Wait 10 minutes.' }));
   const t = tenant.ctx();
+  if (String(username).trim()) {                       // cashier sign-in
+    const u = tenant.has('staff') ? db.getUserByUsername(username) : null;
+    const ok = u && u.role === 'cashier' && u.active && auth.checkPassword(password, u.pw_hash);
+    if (!ok) { failed('admin:' + clientIp(req)); if (u) act(req, 'Failed sign-in', null, 'cashier:' + u.username); return send(res, 401, V.login({ error: 'Wrong username or password.' })); }
+    act(req, 'Signed in', null, 'cashier:' + u.username);
+    return redirect(res, '/admin', { 'Set-Cookie': adminCookie(String(u.id)) });
+  }
   const good = t.main ? crypto.timingSafeEqual(sha(password), sha(ADMIN_PASSWORD)) : platform.checkPassword(password, platform.get(t.slug)?.pw_hash);
   if (!good) { failed('admin:' + clientIp(req)); return send(res, 401, V.login({ error: 'Wrong password.' })); }
+  act(req, 'Signed in', null, 'admin');
   redirect(res, '/admin', { 'Set-Cookie': adminCookie() });
 });
 route('POST', '/admin/logout', (req, res) => redirect(res, '/admin/login', { 'Set-Cookie': `${CK('sid')}=; Path=${tenant.cookiePath()}; Max-Age=0` }));
 
 // Admin pages
-const A = { admin: true };
-route('GET', '/admin', (req, res) => send(res, 200, V.dashboard({ stats: db.stats(), plans: db.listPlans(), flash: takeFlash(req, res) })), A);
+const A = { admin: true }, C = { admin: true, cashier: true };
+route('GET', '/admin', (req, res) => { const u = tenant.ctx().user;
+  send(res, 200, V.dashboard({ stats: db.stats(), plans: db.listPlans(), flash: takeFlash(req, res), mine: u.role === 'cashier' ? db.countBatchesBy(u.actor, new Date().toISOString().slice(0, 10) + 'T00:00:00') : 0 })); }, C);
 route('GET', '/admin/vouchers', (req, res, { query }) => {
   const filters = { q: query.q, status: query.status, batch: query.batch };
   send(res, 200, V.vouchers({ rows: db.listVouchers(filters), filters, flash: takeFlash(req, res) }));
-}, A);
+}, C);
 route('POST', '/admin/vouchers/:id/:action', (req, res, { params }) => {
-  const act = { revoke: db.revoke, restore: db.restore, reset: db.resetDevice, sold: db.markSold }[params.action];
-  if (!act) return send(res, 404, 'Not found');
-  act(Number(params.id));
+  const fn = { revoke: db.revoke, restore: db.restore, reset: db.resetDevice, sold: db.markSold }[params.action];
+  if (!fn) return send(res, 404, 'Not found');
+  if (tenant.ctx().user.role === 'cashier' && !['reset', 'sold'].includes(params.action)) return redirect(res, '/admin/vouchers', flashCookie('error', 'Only the admin can disable or restore vouchers.'));
+  fn(Number(params.id));
+  const code = db.db.prepare('SELECT code FROM vouchers WHERE id = ?').get(Number(params.id))?.code;
+  act(req, { revoke: 'Disabled voucher', restore: 'Restored voucher', reset: 'Reset voucher device', sold: 'Marked voucher sold' }[params.action], code);
   let back = '/admin/vouchers'; try { const r = new URL(req.headers.referer || ''); const b = tenant.base(); if (r.host === req.headers.host && r.pathname.startsWith(b + '/admin')) back = r.pathname.slice(b.length) + r.search; } catch {}
   redirect(res, back, flashCookie('ok', 'Voucher updated.'));
-}, A);
-route('GET', '/admin/batches', (req, res) => send(res, 200, V.batches({ batches: db.listBatches(), plans: db.listPlans(), flash: takeFlash(req, res) })), A);
+}, C);
+route('GET', '/admin/batches', (req, res) => send(res, 200, V.batches({ batches: db.listBatches(), plans: db.listPlans(), flash: takeFlash(req, res) })), C);
 route('POST', '/admin/batches', async (req, res) => {
   const b = await readBody(req);
-  try { const id = db.generateBatch(Number(b.plan_id), b.quantity, b.note); redirect(res, `/admin/batches/${id}/print`); }
+  try { const id = db.generateBatch(Number(b.plan_id), b.quantity, b.note, actor()); const bt = db.listBatches().find(x => x.id === id);
+    act(req, 'Generated vouchers', `${bt.quantity} × ${bt.plan_name} (batch #${id})`); redirect(res, `/admin/batches/${id}/print`); }
   catch (e) { redirect(res, '/admin/batches', flashCookie('error', e.message)); }
-}, A);
+}, C);
 route('GET', '/admin/batches/:id/print', (req, res, { params }) => {
   const batch = db.listBatches().find(b => b.id === Number(params.id));
   if (!batch) return send(res, 404, 'Batch not found');
   send(res, 200, V.print({ batch, rows: db.listVouchers({ batch: batch.id, limit: 5000 }).reverse(), portalUrl: tenant.ctx().main ? PORTAL_URL : hostLabel(req) + tenant.base() }));
-}, A);
+}, C);
 route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   // Optional: load a batch into a MikroTik hotspot as users (username = password = code)
   const rows = db.listVouchers({ batch: Number(params.id), limit: 5000 });
@@ -266,8 +302,8 @@ route('GET', '/admin/batches/:id/mikrotik.rsc', (req, res, { params }) => {
   const lines = rows.map(v => `/ip hotspot user add name="${v.code}" password="${v.code}" limit-uptime=${v.duration_minutes}m comment="${rsc(`batch ${id} ${v.plan_name}`)}"`);
   send(res, 200, lines.join('\n') + '\n', 'text/plain', { 'Content-Disposition': `attachment; filename="batch-${id}.rsc"` });
 }, A);
-const MM = { admin: true, feature: 'mobile_money', title: 'Payments' }, AN = { admin: true, feature: 'announcements', title: 'Announce' };
-route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), MM);
+const MM = { admin: true, feature: 'mobile_money', title: 'Payments' }, MMC = { ...MM, cashier: true }, AN = { admin: true, feature: 'announcements', title: 'Announce' };
+route('GET', '/admin/payments', (req, res) => send(res, 200, P.adminPayments({ orders: db.listOrders({ limit: 300 }), settings: db.getSettings(), flash: takeFlash(req, res) })), MMC);
 route('POST', '/admin/payments/settings', async (req, res) => {
   const b = await readBody(req); const out = {};
   for (const m of ['mtn', 'orange']) {
@@ -276,20 +312,21 @@ route('POST', '/admin/payments/settings', async (req, res) => {
     out[`${m}_name`] = String(b[`${m}_name`] || '').trim().slice(0, 60);
     if (out[`${m}_enabled`] === '1' && !out[`${m}_number`]) return redirect(res, '/admin/payments', flashCookie('error', `Add a receiving number before switching on ${m === 'mtn' ? 'MTN MoMo' : 'Orange Money'}.`));
   }
-  db.setSettings(out); redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
+  db.setSettings(out); act(req, 'Changed mobile money settings', ['mtn', 'orange'].map(m => `${m}: ${out[m + '_enabled'] === '1' ? out[m + '_number'] : 'off'}`).join(', '));
+  redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
 }, MM);
 route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
   const b = await readBody(req);
   try {
-    if (params.action === 'approve') { const o = db.approveOrder(Number(params.id)); return redirect(res, '/admin/payments', flashCookie('ok', `${o.ref} approved. Voucher ${o.voucher_code} is now showing on the customer's screen.`)); }
-    if (params.action === 'reject') { db.rejectOrder(Number(params.id), b.reason); return redirect(res, '/admin/payments', flashCookie('ok', 'Payment rejected. The customer can correct the transaction ID and resubmit.')); }
+    if (params.action === 'approve') { const o = db.approveOrder(Number(params.id)); act(req, 'Approved payment', `${o.ref} · ${o.plan_name} · ${o.amount} · txn ${o.txn_id}`); return redirect(res, '/admin/payments', flashCookie('ok', `${o.ref} approved. Voucher ${o.voucher_code} is now showing on the customer's screen.`)); }
+    if (params.action === 'reject') { db.rejectOrder(Number(params.id), b.reason); act(req, 'Rejected payment', `${db.getOrder(Number(params.id))?.ref} ${b.reason ? '· ' + b.reason : ''}`); return redirect(res, '/admin/payments', flashCookie('ok', 'Payment rejected. The customer can correct the transaction ID and resubmit.')); }
     send(res, 404, 'Not found');
   } catch (e) { redirect(res, '/admin/payments', flashCookie('error', e.message)); }
-}, MM);
+}, MMC);
 route('GET', '/admin/announcements', (req, res) => send(res, 200, AV.adminAnnouncements({ list: db.listAnnouncements(40), activeNow: db.stats().active, flash: takeFlash(req, res) })), AN);
 route('POST', '/admin/announcements', async (req, res) => {
   const b = await readBody(req);
-  try { db.createAnnouncement({ message: b.message, level: b.level, minutes: b.minutes }); }
+  try { db.createAnnouncement({ message: b.message, level: b.level, minutes: b.minutes }); act(req, 'Sent announcement', String(b.message).slice(0, 120)); }
   catch (e) { return redirect(res, '/admin/announcements', flashCookie('error', e.message)); }
   redirect(res, '/admin/announcements', flashCookie('ok', b.level === 'flash' ? 'Flash popup sent.' : 'Banner sent.'));
 }, AN);
@@ -301,6 +338,7 @@ route('GET', '/admin/branding', brandPage, A);
 route('POST', '/admin/branding', async (req, res) => {
   const b = await readBody(req);
   try { brand.saveSettings(b); } catch (e) { return redirect(res, '/admin/branding', flashCookie('error', e.message)); }
+  act(req, 'Changed branding', `${brand.get().name} · ${brand.get().currency}`);
   const w = brand.checkColours(brand.get().primary, brand.get().accent);
   redirect(res, '/admin/branding', flashCookie(w.length ? 'error' : 'ok', w.length ? 'Saved, but check the colour warning below.' : 'Branding saved. It is live now.'));
 }, A);
@@ -324,15 +362,130 @@ route('POST', '/admin/plans', async (req, res) => {
   const b = await readBody(req); const mins = Math.round(Number(b.duration) * Number(b.unit));
   if (!String(b.name || '').trim() || String(b.name).length > 60 || !(mins > 0) || mins > 525600 || !(Number(b.price) >= 0) || Number(b.price) > 1e7) return redirect(res, '/admin/plans', flashCookie('error', 'Check the plan details.'));
   db.createPlan({ name: b.name.trim(), duration_minutes: mins, price: Number(b.price), data_limit_mb: Number(b.data_limit_mb) || null });
+  act(req, 'Added plan', `${b.name.trim()} · ${Number(b.price)}`);
   redirect(res, '/admin/plans', flashCookie('ok', `Plan "${b.name}" added.`));
 }, A);
-route('POST', '/admin/plans/:id/toggle', (req, res, { params }) => { db.togglePlan(Number(params.id)); redirect(res, '/admin/plans'); }, A);
+route('POST', '/admin/plans/:id/toggle', (req, res, { params }) => { db.togglePlan(Number(params.id)); const pl = db.getPlan(Number(params.id)); if (pl) act(req, pl.active ? 'Showed plan' : 'Hid plan', pl.name); redirect(res, '/admin/plans'); }, A);
 route('GET', '/admin/export.csv', (req, res, { query }) => {
   const rows = db.listVouchers({ q: query.q, status: query.status, batch: query.batch, limit: 5000 });
   const cols = ['code', 'plan_name', 'price', 'status', 'batch_id', 'device_mac', 'device_ip', 'first_used_at', 'expires_at', 'created_at'];
   const csv = [cols.join(','), ...rows.map(r => cols.map(c => { let v = String(r[c] ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }).join(','))].join('\n');
+  act(req, 'Exported vouchers', `${rows.length} rows`);
   send(res, 200, csv, 'text/csv', { 'Content-Disposition': 'attachment; filename="vouchers.csv"' });
 }, A);
+
+// ---------- Team: cashiers, resellers, activity log (site admin only) ----------
+const show = () => ({ staff: tenant.has('staff'), agents: tenant.has('agents') });
+const fx = (req, res) => takeFlash(req, res);
+route('GET', '/admin/team', (req, res) => {
+  const users = db.listUsers('cashier'); const since = new Date().toISOString().slice(0, 10) + 'T00:00:00';
+  const madeToday = Object.fromEntries(users.map(u => [u.username, db.countBatchesBy('cashier:' + u.username, since)]));
+  send(res, 200, SV.cashiers({ users, madeToday, show: show(), flash: fx(req, res), host: hostLabel(req) + tenant.base() }));
+}, A);
+route('GET', '/admin/team/agents', (req, res) => send(res, 200, SV.agents({ list: tenant.has('agents') ? db.agentSummary() : [], show: show(), flash: fx(req, res), host: hostLabel(req) + tenant.base() })), A);
+route('GET', '/admin/team/activity', (req, res, { query }) => {
+  const actorQ = String(query.actor || '');
+  send(res, 200, SV.activity({ rows: tenant.has('staff') ? db.listActivity({ actor: actorQ || null }) : [], actors: db.activityActors(), actor: actorQ, show: show() }));
+}, A);
+route('POST', '/admin/team/users', async (req, res) => {
+  const b = await readBody(req); const role = b.role === 'agent' ? 'agent' : 'cashier';
+  const back = role === 'agent' ? '/admin/team/agents' : '/admin/team';
+  const err = m => redirect(res, back, flashCookie('error', m));
+  if (!tenant.has(role === 'agent' ? 'agents' : 'staff')) return err(`${tenant.FEATURES[role === 'agent' ? 'agents' : 'staff']} isn't included in your plan.`);
+  const name = String(b.name || '').trim(), username = String(b.username || '').trim().toLowerCase();
+  if (!name || name.length > 60) return err('Enter a name.');
+  if (!/^[a-z0-9._-]{3,30}$/.test(username)) return err('Username: 3–30 letters, numbers, dots, dashes or underscores, no spaces.');
+  if (db.getUserByUsername(username)) return err(`The username "${username}" is already used.`);
+  if (String(b.password || '').length < 6) return err('Password must be at least 6 characters.');
+  const commission = role === 'agent' ? Number(b.commission) : 0;
+  if (!(commission >= 0 && commission <= 90)) return err('Commission must be between 0 and 90%.');
+  db.createUser({ role, name, username, pwHash: auth.hashPassword(b.password), phone: String(b.phone || '').trim().slice(0, 20), commission });
+  act(req, role === 'agent' ? 'Added reseller' : 'Added cashier', `${name} (${username})${role === 'agent' ? ` · ${commission}%` : ''}`);
+  redirect(res, back, flashCookie('ok', `${name} added. Give them their username "${username}" and password.`));
+}, A);
+route('POST', '/admin/team/users/:id/:action', async (req, res, { params }) => {
+  const u = db.getUser(Number(params.id)); const b = await readBody(req);
+  if (!u) return redirect(res, '/admin/team', flashCookie('error', 'Not found.'));
+  const back = u.role === 'agent' ? `/admin/team/agents/${u.id}` : '/admin/team';
+  const who = `${u.name} (${u.username})`;
+  if (params.action === 'deactivate' || params.action === 'activate') {
+    db.updateUser(u.id, { active: params.action === 'activate' ? 1 : 0 });
+    act(req, params.action === 'activate' ? 'Switched on' : 'Switched off', `${u.role === 'agent' ? 'Reseller' : 'Cashier'} ${who}`);
+    return redirect(res, back, flashCookie('ok', `${u.name} switched ${params.action === 'activate' ? 'on' : 'off'}.`));
+  }
+  if (params.action === 'password') {
+    if (String(b.password || '').length < 6) return redirect(res, back, flashCookie('error', 'Password must be at least 6 characters.'));
+    db.updateUser(u.id, { pw_hash: auth.hashPassword(b.password) }); act(req, 'Set new password', who);
+    return redirect(res, back, flashCookie('ok', `New password set for ${u.name}.`));
+  }
+  send(res, 404, 'Not found', 'text/plain');
+}, A);
+route('GET', '/admin/team/agents/:id', (req, res, { params }) => {
+  const a = db.getUser(Number(params.id));
+  if (!a || a.role !== 'agent') return redirect(res, '/admin/team/agents', flashCookie('error', 'Reseller not found.'));
+  send(res, 200, SV.agentDetail({ a, ledger: db.agentLedger(a.id), batches: db.agentBatches(a.id), flash: fx(req, res) }));
+}, { ...A, feature: 'agents', title: 'Team' });
+route('POST', '/admin/team/agents/:id/:action', async (req, res, { params }) => {
+  const a = db.getUser(Number(params.id)); const b = await readBody(req);
+  if (!a || a.role !== 'agent') return redirect(res, '/admin/team/agents', flashCookie('error', 'Reseller not found.'));
+  const back = (t, m) => redirect(res, `/admin/team/agents/${a.id}`, flashCookie(t, m));
+  const amount = Math.round(Number(b.amount) * 100) / 100, note = String(b.note || '').trim().slice(0, 120);
+  try {
+    if (params.action === 'topup') {
+      if (!(amount > 0 && amount < 1e8)) return back('error', 'Enter the amount you received.');
+      db.agentCredit(a.id, amount, 'topup', note, tenant.ctx().user.name); act(req, 'Topped up reseller', `${a.name}: +${amount}${note ? ' · ' + note : ''}`);
+      return back('ok', `Added ${V.money(amount)}. New balance ${V.money(db.getUser(a.id).balance)}.`);
+    }
+    if (params.action === 'adjust') {
+      if (!amount || Math.abs(amount) >= 1e8) return back('error', 'Enter an amount.');
+      if (!note) return back('error', 'Give a reason for the correction.');
+      db.agentCredit(a.id, amount, 'adjust', note, tenant.ctx().user.name); act(req, 'Corrected reseller balance', `${a.name}: ${amount} · ${note}`);
+      return back('ok', 'Balance corrected.');
+    }
+    if (params.action === 'commission') {
+      const c = Number(b.commission); if (!(c >= 0 && c <= 90)) return back('error', 'Commission must be between 0 and 90%.');
+      db.updateUser(a.id, { commission: c }); act(req, 'Changed commission', `${a.name}: ${a.commission}% → ${c}%`);
+      return back('ok', 'Commission saved.');
+    }
+  } catch (e) { return back('error', e.message); }
+  send(res, 404, 'Not found', 'text/plain');
+}, { ...A, feature: 'agents', title: 'Team' });
+
+// ---------- reseller (agent) portal ----------
+const agentOff = res => send(res, 404, V.portal({ error: 'Page not found.', plans: [], params: {} }));
+route('GET', '/agent/login', (req, res) => tenant.has('agents') ? send(res, 200, SV.agentLogin({})) : agentOff(res));
+route('POST', '/agent/login', async (req, res) => {
+  if (!tenant.has('agents')) return agentOff(res);
+  const { username = '', password = '' } = await readBody(req);
+  if (limited('agent:' + clientIp(req))) return send(res, 429, SV.agentLogin({ error: 'Too many attempts. Wait 10 minutes.' }));
+  const u = db.getUserByUsername(username);
+  if (!(u && u.role === 'agent' && u.active && auth.checkPassword(password, u.pw_hash))) {
+    failed('agent:' + clientIp(req)); return send(res, 401, SV.agentLogin({ error: u && u.role === 'agent' && !u.active ? 'Your account is switched off. Contact us.' : 'Wrong username or password.' }));
+  }
+  act(req, 'Signed in', null, 'agent:' + u.username);
+  redirect(res, '/agent', { 'Set-Cookie': agentCookie(u.id) });
+});
+route('POST', '/agent/logout', (req, res) => redirect(res, '/agent/login', { 'Set-Cookie': `${CK('asid')}=; Path=${tenant.cookiePath()}; Max-Age=0` }));
+route('GET', '/agent', (req, res) => {
+  if (!tenant.has('agents')) return agentOff(res);
+  const a = sessionAgent(req); if (!a) return redirect(res, '/agent/login');
+  send(res, 200, SV.agentHome({ a, plans: db.listPlans(), batches: db.agentBatches(a.id), ledger: db.agentLedger(a.id, 30), flash: takeFlash(req, res) }));
+});
+route('POST', '/agent/buy', async (req, res) => {
+  const a = sessionAgent(req); if (!a) return redirect(res, '/agent/login');
+  const b = await readBody(req);
+  try {
+    const r = db.agentBuy(a.id, Number(b.plan_id), b.quantity);
+    act(req, 'Bought vouchers', `${b.quantity} × ${db.getPlan(Number(b.plan_id))?.name} for ${r.cost} (batch #${r.batchId})`, 'agent:' + a.username);
+    redirect(res, `/agent/batches/${r.batchId}/print`);
+  } catch (e) { redirect(res, '/agent', flashCookie('error', e.message)); }
+});
+route('GET', '/agent/batches/:id/print', (req, res, { params }) => {
+  const a = sessionAgent(req); if (!a) return redirect(res, '/agent/login');
+  const batch = db.listBatches().find(x => x.id === Number(params.id) && x.agent_id === a.id);
+  if (!batch) return redirect(res, '/agent', flashCookie('error', 'Batch not found.'));
+  send(res, 200, V.print({ batch, rows: db.listVouchers({ batch: batch.id, limit: 5000 }).reverse(), portalUrl: tenant.ctx().main ? PORTAL_URL : hostLabel(req) + tenant.base(), back: '/agent' }));
+});
 
 // ---------- client site: Account (plan, renewal, password) ----------
 const TONLY = { admin: true, clientOnly: true };
@@ -345,7 +498,7 @@ route('POST', '/admin/account/password', async (req, res) => {
   if (!platform.checkPassword(b.current || '', c.pw_hash)) { failed('pw:' + clientIp(req)); return redirect(res, '/admin/account', flashCookie('error', 'Your current password is wrong.')); }
   if (b.password !== b.password2) return redirect(res, '/admin/account', flashCookie('error', 'The new passwords do not match.'));
   try { platform.setPassword(c.id, b.password); } catch (e) { return redirect(res, '/admin/account', flashCookie('error', e.message)); }
-  redirect(res, '/admin/account', flashCookie('ok', 'Password changed.'));
+  act(req, 'Changed admin password'); redirect(res, '/admin/account', flashCookie('ok', 'Password changed.'));
 }, TONLY);
 
 // ---------- public sign-up for new client sites ----------
@@ -407,7 +560,7 @@ route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
       case 'notes': platform.setNotes(id, b.notes); return back('ok', 'Notes saved.');
       case 'password': platform.setPassword(id, b.password); return back('ok', 'New admin password set. Send it to the client.');
       case 'loginas': {
-        const cookie = tenant.run(siteCtx(c), () => adminCookie());
+        const cookie = tenant.run(siteCtx(c), () => { act(req, 'Opened admin', 'from the Control Panel', 'owner'); return adminCookie('o'); });
         return redirect(res, `/${c.slug}/admin`, { 'Set-Cookie': cookie });
       }
       case 'delete':
@@ -443,7 +596,7 @@ function handle(req, res) {
       return tenant.run(t, () => dispatch(req, res, url, m[2]));
     }
   }
-  return dispatch(req, res, url, pathname);
+  return tenant.run({ ...tenant.MAIN }, () => dispatch(req, res, url, pathname));
 }
 async function dispatch(req, res, url, pathname) {
   const t = tenant.ctx();
@@ -467,6 +620,9 @@ async function dispatch(req, res, url, pathname) {
     if (r.clientOnly && t.main) continue;
     if (r.owner && !isOwner(req)) return redirect(res, '/owner/login');
     if (r.admin && !isAdmin(req)) return redirect(res, '/admin/login');
+    if (r.admin && t.user.role === 'cashier' && !r.cashier) return req.method === 'GET'
+      ? send(res, 403, V.layout('Admin only', '<h1>Admin only</h1><section class="card upgrade-card"><p>Only the admin can open this page.</p><a class="btn primary" href="/admin">Back to dashboard</a></section>', { admin: true }))
+      : redirect(res, '/admin', flashCookie('error', 'Only the admin can do that.'));
     if (r.feature && !tenant.has(r.feature)) return req.method === 'GET'
       ? send(res, 403, OV.upgrade({ feature: r.feature, title: r.title, plans: platform.plans(), settings: platform.settings() }))
       : redirect(res, '/admin/account', flashCookie('error', `${tenant.FEATURES[r.feature]} isn't included in your plan.`));

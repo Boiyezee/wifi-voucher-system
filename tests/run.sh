@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 start() { DB_PATH="$1" ADMIN_PASSWORD=test OWNER_PASSWORD=ownerpw API_KEY=k123 PORT=$2 node --no-warnings server.js >/dev/null 2>&1 & }
 DB1=$(mktemp -d)/test.db; start "$DB1" 5599; P1=$!
 DB2=$(mktemp -d)/test.db; start "$DB2" 5598; P2=$!
-trap 'kill $P1 $P2' EXIT; sleep 1.5
+DB3=$(mktemp -d)/test.db; start "$DB3" 5597; P3=$!
+trap 'kill $P1 $P2 $P3' EXIT; sleep 1.5
 echo "Voucher site:"; node --no-warnings tests/e2e.mjs http://localhost:5599 "$DB1"
 echo "Control Panel + client sites:"; node --no-warnings tests/saas.mjs http://localhost:5598 "$DB2"
+echo "Cashiers + resellers:"; node --no-warnings tests/team.mjs http://localhost:5597 "$DB3"

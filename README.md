@@ -82,6 +82,13 @@ One deployment can host many clients, each with their own voucher site at `yours
 - Each client's data is in its own file (`tenants/<name>.db` next to `DB_PATH`); the panel's records are in `platform.db`. **Use a persistent disk**, or every client site is lost when the server restarts.
 - Blue Hub (your own site) stays at the root address with all features.
 
+## Team: cashiers, resellers and the activity log
+Admin → **Team** (on client sites: Standard plan for cashiers, Pro for resellers).
+
+- **Cashiers** sign in on the normal admin page with their username. They can generate and print vouchers, check mobile money payments and reset a voucher's device. They can't see revenue, change plans, prices, branding or payment numbers, disable vouchers or export. Switching a cashier off signs them out at once.
+- **Resellers (agents)** pay you upfront. You record the money as a top-up; they sign in at `/agent`, buy vouchers from their balance at your price minus their commission, and print them. Their vouchers count as sold (at the price they paid). You can correct a balance (with a reason), change commission, set a new password or switch them off.
+- **Activity log** records sign-ins, failed sign-ins, vouchers generated, disabled or reset, payments approved or rejected, settings changes, top-ups and reseller purchases, with who did it and when. Visits by you from the Control Panel show as "Platform owner".
+
 ## Connecting it to your router
 This app decides **who is allowed online**. Your router (or hotspot controller) is what actually opens or blocks internet access. There are two ways to connect them:
 
@@ -117,6 +124,8 @@ Grant the device access for `remaining_seconds`.
 - `brandviews.js`: the admin Branding page
 - `tenant.js`: which client site a request belongs to, plan features
 - `platform.js`: Control Panel records (clients, plans, payments)
+- `auth.js`: password hashing
+- `staffviews.js`: Team pages and the reseller portal
 - `ownerviews.js`: Control Panel, sign-up and client Account pages
 
 ## Tests

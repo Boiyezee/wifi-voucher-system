@@ -11,12 +11,12 @@ const run = (t, fn) => als.run(t, fn);
 // Addresses used by the app itself, so they can't be taken as a client address
 const RESERVED = new Set(['admin', 'static', 'brand', 'buy', 'order', 'status', 'redeem', 'api', 'loading', 'offline',
   'healthz', 'owner', 'signup', 'login', 'logout', 'www', 'app', 'help', 'support', 'about', 'terms', 'privacy',
-  'favicon.ico', 'robots.txt', 'sw.js', 'qr.svg', 'manifest.webmanifest', 'announcements.json', 'bluehub', 'blue-hub']);
+  'agent', 'agents', 'favicon.ico', 'robots.txt', 'sw.js', 'qr.svg', 'manifest.webmanifest', 'announcements.json', 'bluehub', 'blue-hub']);
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
 const validSlug = s => SLUG.test(s || '') && !RESERVED.has(s) && !s.includes('--');
 
 // Top-level paths the app serves. In a client site, these are rewritten to /<slug>/...
-const APP_PATHS = 'admin|static|brand|buy|order|status|redeem|api|loading|offline|healthz|qr\\.svg|manifest\\.webmanifest|sw\\.js|announcements\\.json';
+const APP_PATHS = 'admin|agent|static|brand|buy|order|status|redeem|api|loading|offline|healthz|qr\\.svg|manifest\\.webmanifest|sw\\.js|announcements\\.json';
 const PATH_RE = new RegExp(`(["'\`(])\\/(?=(?:${APP_PATHS})(?:[/"'\`?#)]|$))`, 'g');
 const ROOT_ATTR_RE = /((?:href|action)=")\/(?=")/g;
 
@@ -38,6 +38,8 @@ const FEATURES = {
   custom_logo: 'Own logo & background photo',
   mobile_money: 'Mobile money purchases',
   announcements: 'Announcements',
+  staff: 'Cashier accounts & activity log',
+  agents: 'Resellers / agents',
 };
 const has = f => { const t = ctx(); return t.main || !!(t.features && t.features[f]); };
 

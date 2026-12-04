@@ -159,14 +159,14 @@ function adminPayments({ orders, settings, filter, flash }) {
     <h2 class="section-h">History</h2>
     ${table(rest, 'No payments yet.')}
   </div>
-  <section class="card pay-side">
+${V.isCashier() ? '' : `  <section class="card pay-side">
     <h2>Mobile money settings</h2>
     <form method="post" action="/admin/payments/settings" class="stack">
       ${methodSettings('mtn')}${methodSettings('orange')}
       <button class="btn primary">Save settings</button>
     </form>
     <p class="small muted">The "Buy with mobile money" button only shows on the voucher page when at least one method is switched on and has a number.</p>
-  </section>
+  </section>`}
 </div>
 <script>
 // Refresh every 20s to show new payments, unless you're typing

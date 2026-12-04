@@ -84,13 +84,55 @@ CREATE TABLE IF NOT EXISTS announcements (
   ended_at TEXT
 );
 
+-- Staff (cashiers) and resellers (agents)
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL,                   -- 'cashier' | 'agent'
+  name TEXT NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  pw_hash TEXT NOT NULL,
+  phone TEXT,
+  commission REAL NOT NULL DEFAULT 0,   -- agents: % discount off the plan price
+  balance REAL NOT NULL DEFAULT 0,      -- agents: prepaid credit
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+-- Agent money movements: top-ups (+), voucher purchases (-), corrections
+CREATE TABLE IF NOT EXISTS agent_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL,                   -- 'topup' | 'purchase' | 'adjust'
+  amount REAL NOT NULL,
+  batch_id INTEGER,
+  note TEXT,
+  by_name TEXT,
+  created_at TEXT NOT NULL
+);
+-- Who did what
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT,
+  ip TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_activity_at ON activity(at);
+
 -- Uploaded logo / background (Branding page)
 CREATE TABLE IF NOT EXISTS assets (
   name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
 `;
 
+function addColumn(conn, table, col, def) {
+  if (!conn.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) conn.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
 function init(conn, settingDefaults) {
   conn.exec(SCHEMA);
+  addColumn(conn, 'vouchers', 'sale_price', 'REAL');          // what was actually received (agents pay less)
+  addColumn(conn, 'vouchers', 'agent_id', 'INTEGER');
+  addColumn(conn, 'batches', 'created_by', 'TEXT');
+  addColumn(conn, 'batches', 'agent_id', 'INTEGER');
   // Default settings, used when nothing has been saved yet. Admin changes override these.
   const ins = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingDefaults)) ins.run(k, v);
@@ -176,27 +218,32 @@ const api = {
   },
   togglePlan(id) { db.prepare('UPDATE plans SET active = 1 - active WHERE id = ?').run(id); },
 
-  generateBatch(planId, quantity, note) {
+  // Makes a batch of vouchers (call inside a transaction)
+  _makeBatch(plan, quantity, note, { createdBy = null, agentId = null, salePrice = null } = {}) {
+    const batchId = db.prepare('INSERT INTO batches (plan_id, quantity, note, created_by, agent_id) VALUES (?, ?, ?, ?, ?)')
+      .run(plan.id, quantity, note || null, createdBy, agentId).lastInsertRowid;
+    const now = nowIso();
+    const ins = agentId
+      ? db.prepare('INSERT OR IGNORE INTO vouchers (code, plan_id, batch_id, agent_id, sale_price, sold, sold_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+      : db.prepare('INSERT OR IGNORE INTO vouchers (code, plan_id, batch_id) VALUES (?, ?, ?)');
+    let made = 0;
+    while (made < quantity) { if ((agentId ? ins.run(randomCode(), plan.id, batchId, agentId, salePrice, now) : ins.run(randomCode(), plan.id, batchId)).changes) made++; }
+    return Number(batchId);
+  },
+  generateBatch(planId, quantity, note, createdBy) {
     const plan = api.getPlan(planId);
     if (!plan) throw new Error('Plan not found');
     quantity = Math.min(Math.max(parseInt(quantity, 10) || 0, 1), 500);
     db.exec('BEGIN');
-    try {
-      const batchId = db.prepare('INSERT INTO batches (plan_id, quantity, note) VALUES (?, ?, ?)')
-        .run(planId, quantity, note || null).lastInsertRowid;
-      const ins = db.prepare('INSERT OR IGNORE INTO vouchers (code, plan_id, batch_id) VALUES (?, ?, ?)');
-      let made = 0;
-      while (made < quantity) { if (ins.run(randomCode(), planId, batchId).changes) made++; }
-      db.exec('COMMIT');
-      return Number(batchId);
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    try { const id = api._makeBatch(plan, quantity, note, { createdBy }); db.exec('COMMIT'); return id; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
   },
 
   listBatches() {
     return db.prepare(`
-      SELECT b.*, p.name AS plan_name, p.price,
+      SELECT b.*, p.name AS plan_name, p.price, u.name AS agent_name,
         (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id AND v.first_used_at IS NOT NULL) AS used
-      FROM batches b JOIN plans p ON p.id = b.plan_id ORDER BY b.id DESC`).all();
+      FROM batches b JOIN plans p ON p.id = b.plan_id LEFT JOIN users u ON u.id = b.agent_id ORDER BY b.id DESC`).all();
   },
 
   listVouchers({ status, q, batch, limit = 200 } = {}) {
@@ -360,8 +407,79 @@ const api = {
   },
   endAnnouncement(id) { db.prepare('UPDATE announcements SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(nowIso(), id); },
 
+  // ---------- staff & agents ----------
+  listUsers(role) { return db.prepare(`SELECT * FROM users ${role ? 'WHERE role = ?' : ''} ORDER BY active DESC, name`).all(...(role ? [role] : [])); },
+  getUser(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id) || null; },
+  getUserByUsername(u) { return db.prepare('SELECT * FROM users WHERE username = ?').get(String(u || '').trim().toLowerCase()) || null; },
+  createUser({ role, name, username, pwHash, phone, commission }) {
+    return Number(db.prepare('INSERT INTO users (role, name, username, pw_hash, phone, commission, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(role, name, username, pwHash, phone || null, Number(commission) || 0, nowIso()).lastInsertRowid);
+  },
+  updateUser(id, fields) {
+    const allowed = ['name', 'phone', 'commission', 'active', 'pw_hash'];
+    const keys = Object.keys(fields).filter(k => allowed.includes(k)); if (!keys.length) return;
+    db.prepare(`UPDATE users SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`).run(...keys.map(k => fields[k]), id);
+  },
+  // Agent money: top up / correct balance
+  agentCredit(agentId, amount, kind, note, byName) {
+    db.exec('BEGIN');
+    try {
+      const a = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'agent'").get(agentId);
+      if (!a) throw new Error('Agent not found.');
+      if (a.balance + amount < -0.005) throw new Error('That would make the balance negative.');
+      db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(amount, agentId);
+      db.prepare('INSERT INTO agent_ledger (agent_id, kind, amount, note, by_name, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(agentId, kind, amount, note || null, byName || null, nowIso());
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  },
+  // Agent buys vouchers from their balance at the plan price minus their commission
+  agentBuy(agentId, planId, quantity) {
+    quantity = parseInt(quantity, 10);
+    if (!(quantity >= 1 && quantity <= 200)) throw new Error('Choose between 1 and 200 vouchers.');
+    db.exec('BEGIN');
+    try {
+      const a = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'agent' AND active = 1").get(agentId);
+      if (!a) throw new Error('Account not active.');
+      const plan = api.getPlan(planId); if (!plan || !plan.active) throw new Error('Please choose a plan.');
+      const unit = Math.round(plan.price * (1 - a.commission / 100) * 100) / 100;
+      const cost = Math.round(unit * quantity * 100) / 100;
+      if (cost > a.balance + 0.005) throw new Error(`Not enough balance. ${quantity} × ${plan.name} costs ${cost}; you have ${Math.round(a.balance * 100) / 100}.`);
+      const batchId = api._makeBatch(plan, quantity, `Agent: ${a.name}`, { createdBy: 'agent:' + a.username, agentId, salePrice: unit });
+      db.prepare('UPDATE users SET balance = balance - ? WHERE id = ?').run(cost, agentId);
+      db.prepare('INSERT INTO agent_ledger (agent_id, kind, amount, batch_id, note, by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(agentId, 'purchase', -cost, batchId, `${quantity} × ${plan.name} @ ${unit}`, a.name, nowIso());
+      db.exec('COMMIT');
+      return { batchId, cost, unit };
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  },
+  agentLedger(agentId, limit = 100) { return db.prepare(`SELECT * FROM agent_ledger WHERE agent_id = ? ORDER BY id DESC LIMIT ${Math.min(limit, 1000)}`).all(agentId); },
+  agentBatches(agentId) {
+    return db.prepare(`SELECT b.*, p.name AS plan_name,
+      (SELECT COUNT(*) FROM vouchers v WHERE v.batch_id = b.id AND v.first_used_at IS NOT NULL) AS used
+      FROM batches b JOIN plans p ON p.id = b.plan_id WHERE b.agent_id = ? ORDER BY b.id DESC LIMIT 100`).all(agentId);
+  },
+  agentSummary() {
+    const month = nowIso().slice(0, 7), today = nowIso().slice(0, 10);
+    return db.prepare(`SELECT u.*,
+      (SELECT COALESCE(SUM(-amount),0) FROM agent_ledger l WHERE l.agent_id = u.id AND l.kind = 'purchase' AND substr(l.created_at,1,10) = ?) AS spent_today,
+      (SELECT COALESCE(SUM(-amount),0) FROM agent_ledger l WHERE l.agent_id = u.id AND l.kind = 'purchase' AND substr(l.created_at,1,7) = ?) AS spent_month,
+      (SELECT COUNT(*) FROM vouchers v WHERE v.agent_id = u.id) AS vouchers,
+      (SELECT COUNT(*) FROM vouchers v WHERE v.agent_id = u.id AND v.first_used_at IS NOT NULL) AS used
+      FROM users u WHERE u.role = 'agent' ORDER BY u.active DESC, u.name`).all(today, month);
+  },
+
+  // ---------- activity log ----------
+  logActivity(actor, action, detail, ip) {
+    db.prepare('INSERT INTO activity (at, actor, action, detail, ip) VALUES (?, ?, ?, ?, ?)').run(nowIso(), String(actor).slice(0, 60), String(action).slice(0, 60), detail ? String(detail).slice(0, 300) : null, ip || null);
+  },
+  listActivity({ actor, limit = 300 } = {}) {
+    return db.prepare(`SELECT * FROM activity ${actor ? 'WHERE actor = ?' : ''} ORDER BY id DESC LIMIT ${Math.min(Number(limit) || 300, 2000)}`).all(...(actor ? [actor] : []));
+  },
+  activityActors() { return db.prepare('SELECT DISTINCT actor FROM activity ORDER BY actor').all().map(r => r.actor); },
+  countBatchesBy(createdBy, sinceIso) { return db.prepare('SELECT COALESCE(SUM(quantity),0) AS n FROM batches WHERE created_by = ? AND created_at >= ?').get(createdBy, sinceIso.replace('T', ' ').slice(0, 19)).n; },
+
   stats() {
-    const all = db.prepare('SELECT v.*, p.price FROM vouchers v JOIN plans p ON p.id = v.plan_id').all().map(decorate);
+    const all = db.prepare('SELECT v.*, COALESCE(v.sale_price, p.price) AS price FROM vouchers v JOIN plans p ON p.id = v.plan_id').all().map(decorate);
     const count = s => all.filter(v => v.status === s).length;
     const today = new Date().toISOString().slice(0, 10);
     const soldRows = all.filter(v => v.sold);

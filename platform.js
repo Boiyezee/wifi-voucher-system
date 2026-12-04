@@ -37,9 +37,9 @@ CREATE TABLE IF NOT EXISTS psettings (key TEXT PRIMARY KEY, value TEXT);
 `);
 
 const DEFAULT_PLANS = [
-  { id: 'basic', name: 'Basic', price: 1500, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false } },
-  { id: 'standard', name: 'Standard', price: 3000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false } },
-  { id: 'pro', name: 'Pro', price: 5000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true } },
+  { id: 'basic', name: 'Basic', price: 1500, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
+  { id: 'standard', name: 'Standard', price: 3000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false, staff: true, agents: false } },
+  { id: 'pro', name: 'Pro', price: 5000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true, staff: true, agents: true } },
 ];
 const DEFAULT_SETTINGS = {
   currency: 'LRD',
@@ -52,17 +52,7 @@ const nowIso = () => new Date().toISOString();
 const getS = k => pdb.prepare('SELECT value FROM psettings WHERE key = ?').get(k)?.value;
 const setS = (k, v) => pdb.prepare('INSERT INTO psettings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
 
-// ---------- passwords ----------
-function hashPassword(pw) {
-  const salt = crypto.randomBytes(16);
-  return 'scrypt$' + salt.toString('base64') + '$' + crypto.scryptSync(String(pw), salt, 32).toString('base64');
-}
-function checkPassword(pw, stored) {
-  const [kind, salt, hash] = String(stored || '').split('$');
-  if (kind !== 'scrypt' || !salt || !hash) return false;
-  const a = crypto.scryptSync(String(pw), Buffer.from(salt, 'base64'), 32), b = Buffer.from(hash, 'base64');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+const { hashPassword, checkPassword } = require('./auth');
 
 // ---------- settings & plans ----------
 function settings() { const out = { ...DEFAULT_SETTINGS }; for (const r of pdb.prepare('SELECT key, value FROM psettings').all()) if (r.key !== 'plans') out[r.key] = r.value; return out; }
@@ -75,7 +65,10 @@ function saveSettings({ currency, contact_local, contact_intl, trial_days }) {
   setS('currency', currency); setS('contact_local', String(contact_local || '').trim().slice(0, 20)); setS('contact_intl', intl); setS('trial_days', days);
 }
 function plans() {
-  try { const p = JSON.parse(getS('plans') || 'null'); if (Array.isArray(p) && p.length) return p; } catch {}
+  try { const p = JSON.parse(getS('plans') || 'null');
+    // plans saved before a feature existed take that feature's default
+    if (Array.isArray(p) && p.length) return p.map(x => { const d = DEFAULT_PLANS.find(y => y.id === x.id) || DEFAULT_PLANS[2];
+      return { ...x, features: { ...d.features, ...x.features } }; }); } catch {}
   return DEFAULT_PLANS;
 }
 function savePlans(body) {

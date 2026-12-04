@@ -6,6 +6,7 @@ const tenant = require('./tenant');
 
 const CSS_BASE_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
 const cssV = () => CSS_BASE_V + brand.get().version;
+const isCashier = () => (tenant.ctx().user || {}).role === 'cashier';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${brand.get().currency} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
@@ -82,8 +83,9 @@ function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle
 <link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
-${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>Admin</span></a>
-<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>${isCashier() ? esc(tenant.ctx().user.name) + ' · Cashier' : 'Admin'}</span></a>
+<nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
+  : [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
@@ -119,6 +121,9 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
+  isCashier,
+  // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
+  actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },
   esc, money, fmtDuration, fmtDate, fmtRemaining, layout, badge, brand,
   get BRAND() { return brand.get().name; }, get CURRENCY() { return brand.get().currency; }, get CONTACT_LOCAL() { return brand.get().contact_local; },
   get CONTACT_INTL() { return brand.get().contact_intl; }, get THEME() { return brand.get(); }, tenant,
@@ -313,15 +318,26 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   <p class="auth-sub">Welcome to ${esc(brand.get().name)} Admin</p>
   ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
   <form method="post" action="/admin/login">
+    <label for="username">Username <span class="auth-opt">(cashiers only)</span></label>
+    <input id="username" name="username" placeholder="Leave empty if you're the admin" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30">
     <label for="password">Password</label>
-    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autofocus autocomplete="current-password">
+    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autocomplete="current-password">
     <button class="auth-btn">Sign In</button>
   </form>
-  <p class="auth-note">Admin access only.</p>
+  <p class="auth-note">Staff access only. Resellers sign in at <a href="/agent">the agent page</a>.</p>
 </div>`, { bodyClass: 'auth' });
   },
 
-  dashboard({ stats, plans, flash }) {
+  dashboard({ stats, plans, flash, mine }) {
+    if (isCashier()) return layout('Dashboard', `
+<h1>Hello, ${esc(tenant.ctx().user.name.split(' ')[0])}</h1>
+<div class="tiles">
+  <div class="tile"><span>Vouchers you made today</span><b>${mine || 0}</b></div>
+  <div class="tile"><span>Payments to check</span><b>${views.pendingCount()}</b></div>
+  <div class="tile"><span>Active now</span><b>${stats.active}</b></div>
+  <div class="tile"><span>Unused stock</span><b>${stats.unused}</b></div>
+</div>
+<section class="card" style="max-width:560px"><h2>Generate vouchers</h2>${views.generateForm(plans)}</section>`, { admin: true, flash });
     const max = Math.max(1, ...stats.days.map(d => d.revenue));
     return layout('Dashboard', `
 <h1>Dashboard</h1>
@@ -361,7 +377,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   <select name="status"><option value="">All statuses</option>${['unused', 'active', 'expired', 'revoked'].map(s => `<option ${filters.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
   ${filters.batch ? `<input type="hidden" name="batch" value="${esc(filters.batch)}">` : ''}
   <button class="btn">Filter</button>
-  <a class="btn" href="/admin/export.csv?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v))}">Export CSV</a>
+  ${isCashier() ? '' : `<a class="btn" href="/admin/export.csv?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v))}">Export CSV</a>`}
 </form>
 <div class="card table-card"><table>
 <thead><tr><th>Code</th><th>Plan</th><th>Status</th><th>Device</th><th>First used</th><th>Expires / left</th><th></th></tr></thead>
@@ -371,7 +387,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   <td class="small">${fmtDate(v.first_used_at)}</td>
   <td class="small">${v.status === 'active' ? fmtRemaining(v.remaining_seconds) + ' left' : fmtDate(v.expires_at)}</td>
   <td class="actions">
-    ${v.revoked ? `<form method="post" action="/admin/vouchers/${v.id}/restore"><button class="link">Restore</button></form>`
+    ${isCashier() ? '' : v.revoked ? `<form method="post" action="/admin/vouchers/${v.id}/restore"><button class="link">Restore</button></form>`
       : `<form method="post" action="/admin/vouchers/${v.id}/revoke" onsubmit="return confirm('Disable ${esc(v.code)}?')"><button class="link danger">Disable</button></form>`}
     ${v.device_mac || v.device_ip ? `<form method="post" action="/admin/vouchers/${v.id}/reset"><button class="link" title="Let the customer move this voucher to a new device">Reset device</button></form>` : ''}
   </td></tr>`).join('') || '<tr><td colspan="7" class="muted">No vouchers match.</td></tr>'}</tbody>
@@ -383,10 +399,10 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <h1>Batches</h1>
 <div class="grid2">
 <div class="card table-card"><table>
-<thead><tr><th>#</th><th>Plan</th><th>Qty</th><th>Used</th><th>Note</th><th>Created</th><th></th></tr></thead>
+<thead><tr><th>#</th><th>Plan</th><th>Qty</th><th>Used</th><th>Made by</th><th>Note</th><th>Created</th><th></th></tr></thead>
 <tbody>${batches.map(b => `<tr><td>${b.id}</td><td>${esc(b.plan_name)}</td><td>${b.quantity}</td><td>${b.used}</td>
-<td class="small">${esc(b.note || '')}</td><td class="small">${fmtDate(b.created_at)}</td>
-<td class="actions"><a href="/admin/batches/${b.id}/print" target="_blank">Print</a> <a href="/admin/vouchers?batch=${b.id}">View</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No batches yet.</td></tr>'}</tbody>
+<td class="small">${esc(b.agent_name ? 'Agent: ' + b.agent_name : views.actorLabel(b.created_by))}</td><td class="small">${esc(b.note || '')}</td><td class="small">${fmtDate(b.created_at)}</td>
+<td class="actions"><a href="/admin/batches/${b.id}/print" target="_blank">Print</a> <a href="/admin/vouchers?batch=${b.id}">View</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No batches yet.</td></tr>'}</tbody>
 </table></div>
 <section class="card"><h2>New batch</h2>${views.generateForm(plans)}</section>
 </div>`, { admin: true, flash });
@@ -413,10 +429,10 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 </form></section></div>`, { admin: true, flash });
   },
 
-  print({ batch, rows, portalUrl }) {
+  print({ batch, rows, portalUrl, back = '/admin/batches' }) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Batch #${batch.id} vouchers</title>
 <link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head><body class="print">
-<div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
+<div class="no-print printbar"><a class="btn" href="${back}">← Back</a><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
 <div class="sheet">${rows.map(v => `<div class="ticket">
   <div class="t-brand">${esc(brand.get().name)}</div>
   <div class="t-plan">${esc(v.plan_name)} · ${money(v.price)}</div>
