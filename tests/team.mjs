@@ -97,7 +97,7 @@ ok('switched-off reseller is signed out', (await req('/agent', { j: ag })).loc =
 ok('switched-off reseller told why', (await req('/agent/login', { method: 'POST', body: { username: 'mama', password: 'mamapass' } })).text.includes('switched off'));
 
 // ---------- client sites: plan limits + separation ----------
-const own = jar(); await req('/owner/login', { method: 'POST', body: { password: 'ownerpw' }, j: own });
+const own = jar(); await req('/owner/login', { method: 'POST', body: { username: 'boss', password: 'ownerpw' }, j: own });
 await req('/signup', { method: 'POST', body: { business: 'Kiosk Net', slug: 'kiosk', contact_name: 'Kim', phone: '0775550000', password: 'kioskpass', password2: 'kioskpass', plan: 'basic' } });
 const pdb = new DatabaseSync(path.join(DIR, 'platform.db')); const kid = pdb.prepare("SELECT id FROM clients WHERE slug='kiosk'").get().id;
 await req(`/owner/clients/${kid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own });

@@ -29,8 +29,10 @@ function login({ error }) {
   <p class="auth-sub">Owner sign-in for ${esc(V.BRAND)}</p>
   ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
   <form method="post" action="/owner/login">
-    <label for="password">Owner password</label>
-    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autofocus autocomplete="current-password">
+    <label for="username">Username</label>
+    <input id="username" name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="60">
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" placeholder="••••••••••••••" required autocomplete="current-password">
     <button class="auth-btn">Sign In</button>
   </form>
   <p class="auth-note">Owner access only.</p>

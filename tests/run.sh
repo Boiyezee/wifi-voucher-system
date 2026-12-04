@@ -2,7 +2,7 @@
 # Runs the end-to-end tests against throwaway servers + databases.
 set -e
 cd "$(dirname "$0")/.."
-start() { DB_PATH="$1" ADMIN_PASSWORD=test OWNER_PASSWORD=ownerpw API_KEY=k123 PORT=$2 node --no-warnings server.js >/dev/null 2>&1 & }
+start() { DB_PATH="$1" ADMIN_PASSWORD=test OWNER_USERNAME=Boss OWNER_PASSWORD=ownerpw API_KEY=k123 PORT=$2 node --no-warnings server.js >/dev/null 2>&1 & }
 DB1=$(mktemp -d)/test.db; start "$DB1" 5599; P1=$!
 DB2=$(mktemp -d)/test.db; start "$DB2" 5598; P2=$!
 DB3=$(mktemp -d)/test.db; start "$DB3" 5597; P3=$!

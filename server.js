@@ -22,6 +22,7 @@ V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD || ADMIN_PASSWORD;   // Control Panel
+const OWNER_USERNAME = (process.env.OWNER_USERNAME || 'owner').trim().toLowerCase();
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const API_KEY = process.env.API_KEY || '';            // for router / external integrations
 const PORTAL_URL = process.env.PORTAL_URL || 'wifi.login';
@@ -522,9 +523,11 @@ const siteSummary = c => tenant.run(siteCtx(c), () => ({ stats: db.stats(), curr
 const ownerFlash = (req, res) => takeFlash(req, res);
 route('GET', '/owner/login', (req, res) => isOwner(req) ? redirect(res, '/owner') : send(res, 200, OV.login({})), { mainOnly: true });
 route('POST', '/owner/login', async (req, res) => {
-  const { password = '' } = await readBody(req);
+  const { username = '', password = '' } = await readBody(req);
   if (limited('owner:' + clientIp(req), 5)) return send(res, 429, OV.login({ error: 'Too many attempts. Wait 10 minutes.' }));
-  if (!crypto.timingSafeEqual(sha(password), sha(OWNER_PASSWORD))) { failed('owner:' + clientIp(req)); return send(res, 401, OV.login({ error: 'Wrong password.' })); }
+  const userOk = crypto.timingSafeEqual(sha(String(username).trim().toLowerCase()), sha(OWNER_USERNAME));
+  const passOk = crypto.timingSafeEqual(sha(password), sha(OWNER_PASSWORD));
+  if (!(userOk && passOk)) { failed('owner:' + clientIp(req)); return send(res, 401, OV.login({ error: 'Wrong username or password.' })); }
   redirect(res, '/owner', { 'Set-Cookie': `osid=${encodeURIComponent(sign('owner::' + (Date.now() + 8 * 3600e3)))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}` });
 }, { mainOnly: true });
 route('POST', '/owner/logout', (req, res) => redirect(res, '/owner/login', { 'Set-Cookie': 'osid=; Path=/; Max-Age=0' }), { mainOnly: true });

@@ -28,7 +28,8 @@ ADMIN_PASSWORD=yourpassword node server.js
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADMIN_PASSWORD` | `admin123` | Admin login. **Change this.** |
-| `OWNER_PASSWORD` | same as `ADMIN_PASSWORD` | Control Panel (`/owner`) login. **Set a different one.** |
+| `OWNER_USERNAME` | `owner` | Control Panel (`/owner`) username (not case-sensitive) |
+| `OWNER_PASSWORD` | same as `ADMIN_PASSWORD` | Control Panel password. **Set a different one.** |
 | `SESSION_SECRET` | random | Set this so admin logins survive restarts |
 | `BRAND_NAME` | `Blue Hub` | Name shown on the portal and tickets |
 | `CURRENCY` | `LRD` | Currency label |
