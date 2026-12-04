@@ -846,3 +846,13 @@ html{background:#eef0f6}
   .topbar nav::-webkit-scrollbar{display:none}
   .topbar nav a{flex:none;scroll-snap-align:start}
 }
+
+/* customer sign-in card: same look as the admin sign-in (no yellow base, boxed field, full-width pill button) */
+.v-card{border:1px solid rgba(255,255,255,.12);border-radius:30px;box-shadow:0 30px 70px rgba(2,5,96,.45)}
+.v-sub{color:rgba(255,255,255,.68)}
+.v-input{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:14px;padding:.8rem .9rem;font-size:1.15rem}
+.v-input::placeholder{color:rgba(255,255,255,.45)}
+.v-input:focus{outline:none;border:1.5px solid #ffcc00;box-shadow:0 0 0 4px rgba(255,204,0,.25)}
+.v-link{margin:1.1rem 0 1.2rem}
+.v-card .v-btn{display:block;width:100%;min-width:0;padding:.85rem;font-weight:800;letter-spacing:.04em}
+.v-card .v-btn:hover{filter:brightness(1.05)}
