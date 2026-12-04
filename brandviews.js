@@ -47,15 +47,17 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
 
   <section class="card brand-preview-card">
     <h2>Preview</h2>
-    <div class="brand-preview" id="brand-preview" style="--p:${esc(b.primary)};--a:${esc(b.accent)}">
+    <div class="brand-preview" id="brand-preview" style="--p:${esc(b.primary)};--a:${esc(b.accent)};background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.2)),url('${V.brand.url('bg.jpg')}')">
       <div class="bp-card">
         <img src="${V.brand.url('logo.png')}" alt="" class="bp-logo" id="bp-logo">
         <div class="bp-title">SIGN IN</div>
         <div class="bp-sub">Enter your <span id="bp-name">${esc(b.name)}</span> voucher code</div>
         <div class="bp-input">voucher code</div>
+        <div class="bp-link">Check my remaining time</div>
         <div class="bp-btn">ENTER</div>
       </div>
-      <div class="bp-price"><span>24 Hours</span><b><span id="bp-cur">${esc(b.currency)}</span> 150</b></div>
+      <div class="bp-buy">BUY WITH MOBILE MONEY</div>
+      <div class="bp-prices"><div class="bp-h">PRICES</div><div class="bp-price"><span>24 Hours</span><b><span id="bp-cur">${esc(b.currency)}</span> 150</b></div></div>
     </div>
   </section>
 

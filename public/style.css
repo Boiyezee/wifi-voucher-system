@@ -873,3 +873,16 @@ body.voucher .site-foot,body.auth .site-foot{width:max-content;max-width:calc(10
 .brand-preset small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand-preset:hover{border-color:#020560}
 .brand-preset.on{border-color:#020560;box-shadow:0 0 0 3px rgba(255,204,0,.45)}
+
+/* Branding preview: matches the live customer sign-in card */
+.brand-preview{border-radius:22px;padding:1.4rem 1rem;background-size:cover;background-position:center;gap:.7rem}
+.bp-card{max-width:270px;border-radius:24px;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.35);padding:1.3rem 1.1rem 1.15rem}
+.bp-title{font-size:1rem}
+.bp-sub{opacity:.72}
+.bp-input{border:1.5px solid rgba(255,255,255,.18);border-bottom-width:1.5px;background:rgba(255,255,255,.08);border-radius:10px;padding:.5rem;opacity:1;color:rgba(255,255,255,.5);margin-bottom:.55rem}
+.bp-link{font-size:.72rem;margin-bottom:.65rem}
+.bp-btn{display:block;padding:.55rem;font-weight:800;letter-spacing:.04em}
+.bp-buy{width:100%;max-width:270px;text-align:center;background:#fff;color:var(--p);border:2px solid var(--a);border-radius:999px;padding:.5rem;font-size:.72rem;font-weight:800;letter-spacing:.05em}
+.bp-prices{width:100%;max-width:270px;background:#fff;border-radius:20px;padding:.75rem .8rem .8rem;color:var(--p)}
+.bp-h{font-size:.68rem;font-weight:800;letter-spacing:.08em;margin:0 0 .45rem .2rem}
+.bp-prices .bp-price{max-width:none;background:#f3f4f9;border-radius:999px;padding:.5rem .85rem;font-size:.8rem}
