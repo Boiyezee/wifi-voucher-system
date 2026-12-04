@@ -15,7 +15,7 @@ const waLink = (intl, text) => `https://wa.me/${esc(intl)}?text=${encodeURICompo
 const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 
 function topbar(title, pending) {
-  const items = [['/owner', 'Overview'], ['/owner/plans', 'Plans & settings']];
+  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings']];
   return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
 <nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}</a>`).join('')}<a href="/signup" target="_blank" rel="noopener">Sign-up page ↗</a></nav>
 <form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
@@ -64,7 +64,7 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host 
   <td class="small">${c ? (c.expires_at ? `${day(c.expires_at)}${c.effective === 'active' && left <= 7 ? ` <span class="soon">(${left}d)</span>` : ''}` : '—') : 'Always'}</td>
   <td>${r.stats ? cash(r.currency, r.stats.revenueToday) : '—'}</td>
   <td>${r.stats ? cash(r.currency, r.stats.revenue) : '—'}</td>
-  <td class="owner-act">${c ? `<a class="btn" href="/owner/clients/${c.id}">${c.status === 'pending' ? 'Review' : 'Manage'}</a>` : `<a class="btn" href="/admin" target="_blank" rel="noopener">Open admin</a>`}</td></tr>`;
+  <td class="owner-act">${c ? `<a class="btn" href="/owner/clients/${c.id}">${c.status === 'pending' ? 'Review' : 'Manage'}</a>${c.status !== 'pending' && c.status !== 'rejected' ? ` <a class="btn" href="/${esc(c.slug)}/admin">Admin</a>` : ''}` : `<a class="btn" href="/admin">Admin</a>`}</td></tr>`;
   }).join('')}</tbody>
 </table></div>
 ${rows.length === 1 ? `<p class="muted">No clients yet. Share your sign-up page: <a href="/signup" target="_blank" rel="noopener">${esc(host)}/signup</a></p>` : ''}`, { flash, pending });
@@ -272,4 +272,61 @@ function upgrade({ feature, title, plans, settings }) {
 </section>`, { admin: true });
 }
 
-module.exports = { login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+// ---------- every site and all its parts ----------
+function sites({ sites, host, pending }) {
+  const link = (href, label, ok = true, extra = '') => ok
+    ? `<a class="sec-link" href="${esc(href)}">${label}${extra}</a>`
+    : `<span class="sec-link off" title="Not in this client's plan">${label} 🔒</span>`;
+  const card = st => {
+    const b = st.base, f = st.features, n = st.counts;
+    const status = st.main ? statusBadge('active') : statusBadge(st.c.effective);
+    const live = !!n;
+    return `<section class="card site-card">
+  <div class="site-head"><div><h2>${esc(st.name)}</h2><p class="small muted">${st.main ? 'Your own site · all features' : `${esc(st.c.planName)} plan · ${esc(st.c.contact_name)} · ${esc(st.c.phone)}`}</p></div>${status}</div>
+  <p class="small"><a href="${esc(b)}/" target="_blank" rel="noopener">${esc(host + b)}/</a></p>
+  ${live ? `<div class="sec-group"><h3>Customer side</h3><div class="sec-links">
+    ${link(b + '/', 'Voucher sign-in page')}${link(b + '/status', 'Check time left')}${link(b + '/buy', 'Buy with mobile money', f.mobile_money)}${link(b + '/agent', 'Reseller portal', f.agents)}${link(b + '/qr.svg', 'QR code')}
+  </div></div>
+  <div class="sec-group"><h3>Admin</h3><div class="sec-links">
+    ${link(b + '/admin', 'Dashboard')}${link(b + '/admin/vouchers', 'Vouchers')}${link(b + '/admin/batches', 'Batches & printing')}
+    ${link(b + '/admin/payments', 'Payments', f.mobile_money, n.pending ? ` <span class="nav-count">${n.pending}</span>` : '')}${link(b + '/admin/announcements', 'Announcements', f.announcements)}
+    ${link(b + '/admin/plans', 'Prices & plans')}${link(b + '/admin/branding', 'Branding')}
+    ${link(b + '/admin/team', `Cashiers (${n.cashiers})`, f.staff)}${link(b + '/admin/team/agents', `Resellers (${n.agents})`, f.agents)}${link(b + '/admin/team/activity', 'Activity log', f.staff)}
+    ${st.main ? '' : link(b + '/admin/account', 'Account')}${link(b + '/admin/export.csv', 'Export vouchers (CSV)')}
+  </div></div>` : `<p class="muted">This site isn't live yet (${esc(st.c.effective === 'pending' ? 'awaiting approval' : st.c.effective)}).</p>`}
+  ${st.main ? '' : `<div class="sec-group"><h3>Control Panel</h3><div class="sec-links">${link('/owner/clients/' + st.c.id, 'Client, billing & plan')}</div></div>`}
+</section>`;
+  };
+  return page('Sites', `
+<h1>Sites</h1>
+<p class="muted lead">Every part of every site. You're signed in as the owner, so admin pages open straight away without their passwords. A yellow banner at the top reminds you when you're inside a site.</p>
+<section class="card site-card"><h2>Platform</h2><div class="sec-links">
+  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
+</div></section>
+${sites.map(card).join('')}`, { pending });
+}
+
+function activity({ rows, sites, site, pending }) {
+  return page('Activity', `
+<h1>Activity, all sites</h1>
+<form class="filters" method="get"><select name="site" aria-label="Site"><option value="">All sites</option>${sites.map(x => `<option value="${esc(x.key)}"${x.key === site ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select><button class="btn">Show</button></form>
+<div class="card table-card"><table>
+  <thead><tr><th>When</th><th>Site</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+  <tbody>${rows.map(r => `<tr><td class="small">${fmtDate(r.at)}</td><td><a href="${esc(r.base)}/admin/team/activity">${esc(r.site)}</a></td><td>${esc(V.actorLabel(r.actor))}</td><td>${esc(r.action)}</td><td class="small act-detail">${esc(r.detail || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing logged yet.</td></tr>'}</tbody>
+</table></div>`, { pending });
+}
+
+function billing({ payments, income, settings, pending }) {
+  return page('Billing', `
+<h1>Billing</h1>
+<div class="tiles">
+  <div class="tile"><span>Income this month</span><b>${cash(settings.currency, income.month)}</b></div>
+  <div class="tile"><span>Income all time</span><b>${cash(settings.currency, income.total)}</b></div>
+</div>
+<div class="card table-card"><table>
+  <thead><tr><th>Date</th><th>Client</th><th>Amount</th><th>Covers</th><th>Note</th></tr></thead>
+  <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td><a href="/owner/clients/${p.client_id}">${esc(p.business)}</a></td><td>${cash(settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No client payments recorded yet. Record them on each client\'s page.</td></tr>'}</tbody>
+</table></div>`, { pending });
+}
+
+module.exports = { sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

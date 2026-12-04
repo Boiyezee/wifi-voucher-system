@@ -580,3 +580,15 @@ td.pos{color:var(--ok);font-weight:600}td.neg{color:var(--bad);font-weight:600}
 .auth-opt{color:#8c87ab;font-weight:400}
 .agent-total{margin:0;font-size:1.05rem}
 .printbar .btn{margin-right:.4rem}
+
+/* ---------- owner: sites directory + banner ---------- */
+.owner-banner{display:flex;justify-content:space-between;gap:.6rem 1rem;flex-wrap:wrap;align-items:center;background:#fef3c7;border:1px solid #fcd34d;color:#78350f;border-radius:12px;padding:.6rem .9rem;margin:0 0 1rem;font-size:.9rem}
+.owner-banner a{color:#92400e;font-weight:600}
+.site-card{margin-bottom:1rem}
+.site-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}.site-head h2{margin:0}.site-head p{margin:.15rem 0 0}
+.sec-group{margin-top:.9rem}.sec-group h3{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 .45rem}
+.sec-links{display:flex;flex-wrap:wrap;gap:.45rem}
+.sec-link{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .8rem;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);text-decoration:none;font-size:.88rem;font-weight:500}
+a.sec-link:hover{border-color:var(--brand);color:var(--brand)}
+.sec-link.off{color:var(--muted);background:#f6f7fb;cursor:not-allowed}
+.sec-link .nav-count{margin:0}

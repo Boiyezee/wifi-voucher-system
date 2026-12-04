@@ -51,7 +51,9 @@ function sessionUser(req) {
   const u = db.getUser(Number(uid));
   return u && u.role === 'cashier' && u.active ? { id: u.id, role: 'cashier', name: u.name, username: u.username, actor: 'cashier:' + u.username } : null;
 }
-function isAdmin(req) { const u = sessionUser(req); if (u) tenant.ctx().user = u; return !!u; }
+// You (the platform owner) are admin on every site while signed in to the Control Panel
+const OWNER_USER = { id: 0, role: 'admin', name: 'Platform owner', actor: 'owner' };
+function isAdmin(req) { const u = sessionUser(req) || (isOwner(req) ? OWNER_USER : null); if (u) tenant.ctx().user = { ...u }; return !!u; }
 const adminCookie = (uid = '0') => `${CK('sid')}=${encodeURIComponent(sign(`admin:${tenant.slug()}:${Date.now() + 12 * 3600e3}:${uid}`))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Strict; Max-Age=43200${secure}`;
 // Reseller (agent) session
 function sessionAgent(req) {
@@ -245,7 +247,7 @@ route('GET', '/brand/:file', (req, res, { params, query }) => {
 route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
 
 // Admin auth
-route('GET', '/admin/login', (req, res) => send(res, 200, V.login({})));
+route('GET', '/admin/login', (req, res) => isAdmin(req) ? redirect(res, '/admin') : send(res, 200, V.login({})));
 route('POST', '/admin/login', async (req, res) => {
   const { password = '', username = '' } = await readBody(req);
   if (limited('admin:' + clientIp(req))) return send(res, 429, V.login({ error: 'Too many attempts. Wait 10 minutes.' }));
@@ -571,6 +573,29 @@ route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
     }
   } catch (e) { back('error', e.message); }
 }, O);
+
+// Every site, with a link to each of its parts
+const allSites = () => [{ main: true, name: brand.get().name, base: '', ctx: { ...tenant.MAIN } },
+  ...platform.list().map(c => ({ main: false, c, name: c.business, base: '/' + c.slug, ctx: siteCtx(c) }))];
+route('GET', '/owner/sites', (req, res) => {
+  const sites = allSites().map(st => tenant.run(st.ctx, () => {
+    const live = st.main || !['pending', 'rejected'].includes(st.c.status);
+    return { ...st, features: Object.fromEntries(Object.keys(tenant.FEATURES).map(f => [f, tenant.has(f)])),
+      counts: live ? { pending: db.pendingOrderCount(), cashiers: db.listUsers('cashier').length, agents: db.listUsers('agent').length } : null };
+  }));
+  send(res, 200, OV.sites({ sites, host: hostLabel(req), pending: platform.pendingCount() }));
+}, O);
+route('GET', '/owner/activity', (req, res, { query }) => {
+  const rows = [];
+  for (const st of allSites()) {
+    if (!st.main && ['pending', 'rejected'].includes(st.c.status)) continue;
+    if (query.site && query.site !== (st.main ? '_main' : st.c.slug)) continue;
+    tenant.run(st.ctx, () => { for (const r of db.listActivity({ limit: 200 })) rows.push({ ...r, site: st.name, base: st.base }); });
+  }
+  rows.sort((a, b) => b.at.localeCompare(a.at));
+  send(res, 200, OV.activity({ rows: rows.slice(0, 400), sites: allSites().map(st => ({ key: st.main ? '_main' : st.c.slug, name: st.name })), site: String(query.site || ''), pending: platform.pendingCount() }));
+}, O);
+route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount() })), O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount() })), O);
 route('POST', '/owner/plans', async (req, res) => {
   try { platform.savePlans(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans', flashCookie('error', e.message)); }

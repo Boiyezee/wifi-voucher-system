@@ -74,7 +74,10 @@ One deployment can host many clients, each with their own voucher site at `yours
 - **You manage everything at `/owner`** (sign in with `OWNER_PASSWORD`):
   - approve or reject sign-ups, choosing the plan and a free trial or paid period
   - record payments (extends the paid-until date), set the date by hand, change plan, suspend / reactivate, delete
-  - "Open their admin" signs you in to any client's admin to help them
+  - you're admin on **every** site while signed in here: Blue Hub's and every client's admin pages open without their passwords (a yellow banner shows when you're inside a site)
+  - **Sites:** a directory with a direct link to every part of every site: customer pages, reseller portal, each admin section, team, activity, export
+  - **Activity:** the activity logs of all sites in one list, filterable by site
+  - **Billing:** every payment clients have made to you
   - sales today and in total for every site, plus your own income from clients
   - **Plans & settings:** names, monthly prices and features of the Basic / Standard / Pro plans (custom colours, own logo & photo, mobile money, announcements), billing currency, free-trial length and the contact number shown to clients
 - **Each client** gets the full admin (vouchers, printing, payments, plans, branding) at `/<name>/admin`, an Account page with their plan, renewal button and password change, and their own router API key.

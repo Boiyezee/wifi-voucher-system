@@ -73,7 +73,11 @@ ok('client session does not open Blue Hub admin', (await req('/admin', { j: gw }
 const bh = jar(); await req('/admin/login', { method: 'POST', body: { password: 'test' }, j: bh });
 ok('Blue Hub session does not open client admin', (await req('/greenwave/admin', { j: bh })).loc === '/greenwave/admin/login');
 const forged = { c: { sid_greenwave: bh.c.sid } }; ok('Blue Hub session copied into client cookie is refused', (await req('/greenwave/admin', { j: forged })).loc === '/greenwave/admin/login');
-ok('owner session alone does not open client admin', (await req('/greenwave/admin', { j: own })).loc === '/greenwave/admin/login');
+ok('owner session opens client admin directly', (await req('/greenwave/admin', { j: own })).text.includes('as the platform owner'));
+ok('owner session opens Blue Hub admin directly', (await req('/admin', { j: own })).status === 200 && (await req('/admin/login', { j: own })).loc === '/admin');
+r = await req('/owner/sites', { j: own }); ok('sites page links every part', r.text.includes('href="/greenwave/admin/branding"') && r.text.includes('href="/admin/team/agents"') && r.text.includes('href="/greenwave/admin/account"') && r.text.includes('Reseller portal 🔒'));
+ok('sites page needs owner', (await req('/owner/sites')).loc === '/owner/login' && (await req('/owner/activity', { j: gw })).loc === '/owner/login');
+ok('normal admin sees no owner banner', !(await req('/greenwave/admin', { j: gw })).text.includes('as the platform owner'));
 r = await req('/greenwave/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '3' }, j: gw });
 ok('client generates vouchers', r.status === 303 && r.loc.startsWith('/greenwave/admin/batches/'));
 const tdb = new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db'));
@@ -118,6 +122,9 @@ r = await req(`/owner/clients/${cid}/payment`, { method: 'POST', body: { amount:
 const exp = pdb().prepare('SELECT expires_at FROM clients WHERE id = ?').get(cid).expires_at;
 ok('payment extends paid-until by 30 days', Math.round((Date.parse(exp) - Date.now()) / 86400e3) === 60);
 ok('income shows on overview', (await req('/owner', { j: own })).text.includes('LRD 1,500'));
+r = await req('/owner/billing', { j: own }); ok('billing page lists payment', r.text.includes('GreenWave WiFi') && r.text.includes('MoMo 123'));
+r = await req('/owner/activity', { j: own }); ok('activity across sites', r.text.includes('GreenWave WiFi') && r.text.includes('Generated vouchers'));
+ok('activity filter by site', !(await req('/owner/activity?site=_main', { j: own })).text.includes('>GreenWave WiFi</a>'));
 await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: '2020-01-01' }, j: own });
 ok('expired site shows notice', (await req('/greenwave/')).status === 503);
 ok('expired: admin told to renew', (await req('/greenwave/admin/login')).text.includes('Subscription ended'));
