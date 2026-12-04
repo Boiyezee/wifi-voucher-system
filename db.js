@@ -108,6 +108,20 @@ CREATE TABLE IF NOT EXISTS agent_ledger (
   by_name TEXT,
   created_at TEXT NOT NULL
 );
+-- Routers / access points connected to this site
+CREATE TABLE IF NOT EXISTS routers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  location TEXT,
+  type TEXT NOT NULL,
+  cfg TEXT NOT NULL DEFAULT '{}',      -- settings for the brand (passwords encrypted)
+  nas_id TEXT,                         -- RADIUS NAS-Identifier
+  notes TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT,
+  last_event TEXT
+);
 -- Who did what
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -474,6 +488,21 @@ const api = {
       (SELECT COUNT(*) FROM vouchers v WHERE v.agent_id = u.id AND v.first_used_at IS NOT NULL) AS used
       FROM users u WHERE u.role = 'agent' ORDER BY u.active DESC, u.name`).all(today, month);
   },
+
+  // ---------- routers ----------
+  listRouters() { return db.prepare('SELECT * FROM routers ORDER BY active DESC, name').all(); },
+  getRouter(id) { return db.prepare('SELECT * FROM routers WHERE id = ?').get(Number(id)) || null; },
+  createRouter({ name, location, type, cfg = '{}', nas_id = null, notes = null }) {
+    return Number(db.prepare('INSERT INTO routers (name, location, type, cfg, nas_id, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(name, location || null, type, cfg, nas_id, notes || null, nowIso()).lastInsertRowid);
+  },
+  updateRouter(id, fields) {
+    const allowed = ['name', 'location', 'type', 'cfg', 'nas_id', 'notes', 'active'];
+    const keys = Object.keys(fields).filter(k => allowed.includes(k)); if (!keys.length) return;
+    db.prepare(`UPDATE routers SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`).run(...keys.map(k => fields[k]), Number(id));
+  },
+  deleteRouter(id) { db.prepare('DELETE FROM routers WHERE id = ?').run(Number(id)); },
+  touchRouter(id, event) { db.prepare('UPDATE routers SET last_seen_at = ?, last_event = ? WHERE id = ?').run(nowIso(), String(event || '').slice(0, 200), Number(id)); },
 
   // ---------- activity log ----------
   logActivity(actor, action, detail, ip) {

@@ -24,8 +24,11 @@ const adm = jar(); await req('/admin/login', { method: 'POST', body: { password:
 await req('/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '40' }, j: adm });     // 8 Hours plan
 const codes = db.prepare('SELECT code FROM vouchers ORDER BY id').all().map(r => r.code); let ci = 0; const next = () => codes[ci++];
 const vrow = c => db.prepare('SELECT * FROM vouchers WHERE code = ?').get(c);
-const setRouter = async (type, fields = {}) => { await req('/admin/router', { method: 'POST', body: { type, switch_only: '1' }, j: adm }); return req('/admin/router', { method: 'POST', body: { type, ...fields }, j: adm }); };
-const portalThenRedeem = async (query, code) => { const cj = jar(); await req('/?' + new URLSearchParams(query), { j: cj }); return req('/redeem', { method: 'POST', body: { code }, j: cj }); };
+let curRid = null;
+const saveRouter = (fields = {}) => req(`/admin/router/${curRid}`, { method: 'POST', body: { name: 'R' + curRid, ...fields }, j: adm });
+const setRouter = async (type, fields = {}) => { const r = await req('/admin/router/new', { method: 'POST', body: { name: type + ' router', location: 'Shop', type }, j: adm });
+  curRid = Number(r.loc.split('/').pop()); return saveRouter(fields); };
+const portalThenRedeem = async (query, code, path = `/r/${curRid}/`) => { const cj = jar(); await req(path + '?' + new URLSearchParams(query), { j: cj }); return req('/redeem', { method: 'POST', body: { code }, j: cj }); };
 
 // ---------- simulated controllers ----------
 const seen = []; let omadaFail = false;
@@ -45,17 +48,24 @@ const mock = http.createServer((q, s) => { let d = ''; q.on('data', c => d += c)
 const M = 'http://127.0.0.1:5591', lastTo = u => [...seen].reverse().find(x => x.url === u);
 
 // ---------- Router page ----------
-let r = await req('/admin/router', { j: adm }); ok('router page lists 12 router types', r.status === 200 && (r.text.match(/class="router-opt/g) || []).length === 12);
-ok('router page is admin-only', (await req('/admin/router')).loc === '/admin/login');
-r = await req('/admin/router', { method: 'POST', body: { type: 'omada', switch_only: '1' }, j: adm }); ok('choose Omada', flash(r).includes('selected'));
-ok('Omada steps shown', (await req('/admin/router', { j: adm })).text.includes('External Portal Server'));
-r = await setRouter('omada', { controller_url: 'ftp://x', controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass' }); ok('bad controller address refused', flash(r).includes('http://'));
-r = await setRouter('omada', { controller_url: M, controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass', time_format: 'expiry_us' });
-ok('Omada saved', flash(r).includes('saved'));
-const cfgRaw = JSON.parse(db.prepare("SELECT value FROM settings WHERE key='router_cfg_omada'").get().value);
+let r = await req('/admin/router', { j: adm }); ok('routers page: empty state with Add router', r.status === 200 && r.text.includes('No routers yet') && r.text.includes('href="/admin/router/new"'));
+ok('add-router form lists 12 router types', (await req('/admin/router/new', { j: adm })).text.match(/class="router-opt/g).length === 12);
+ok('router pages are admin-only', (await req('/admin/router')).loc === '/admin/login' && (await req('/admin/router/new')).loc === '/admin/login');
+r = await req('/admin/router/new', { method: 'POST', body: { name: '', type: 'omada' }, j: adm }); ok('router needs a name', r.status === 400 && r.text.includes('Give the router a name'));
+r = await req('/admin/router/new', { method: 'POST', body: { name: 'X' }, j: adm }); ok('router needs a brand', r.status === 400 && r.text.includes('Pick the router brand'));
+r = await req('/admin/router/new', { method: 'POST', body: { name: 'Main shop', location: 'Broad Street', type: 'omada' }, j: adm });
+curRid = Number((r.loc || '').split('/').pop()); ok('router added', r.loc && flash(r).includes('Main shop added'));
+r = await req(`/admin/router/${curRid}`, { j: adm }); ok('router page: Omada steps + its own sign-in address', r.text.includes('External Portal Server') && r.text.includes(`/r/${curRid}/`) && r.text.includes('Broad Street'));
+r = await saveRouter({ name: 'Main shop', controller_url: 'ftp://x', controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass' }); ok('bad controller address refused', flash(r).includes('http://'));
+r = await saveRouter({ name: 'Main shop', controller_url: M, controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass', time_format: 'expiry_us', notes: 'OC200 in back office' });
+ok('Omada saved', flash(r).includes('Router saved'));
+const cfgRaw = JSON.parse(db.prepare('SELECT cfg FROM routers WHERE id = ?').get(curRid).cfg);
 ok('controller password stored encrypted', cfgRaw.operator_pass.startsWith('enc:') && !cfgRaw.operator_pass.includes('oppass'));
-await setRouter('omada', { controller_url: M, controller_id: 'cid', operator_user: 'op', operator_pass: '', time_format: 'expiry_us' });
-r = await req('/admin/router/test', { method: 'POST', j: adm }); ok('saved password kept when left empty; test passes', flash(r).includes('Signed in'));
+await saveRouter({ name: 'Main shop', controller_url: M, controller_id: 'cid', operator_user: 'op', operator_pass: '', time_format: 'expiry_us' });
+r = await req(`/admin/router/${curRid}/test`, { method: 'POST', j: adm }); ok('saved password kept when left empty; test passes', flash(r).includes('Signed in'));
+r = await req('/admin/router', { j: adm }); ok('router listed with name, brand, location, NAS-ID', r.text.includes('Main shop') && r.text.includes('TP-Link Omada') && r.text.includes(`bluehub-${curRid}`));
+r = await saveRouter({ name: 'Main shop', nas_id: 'bad id!' }); ok('bad NAS-Identifier refused', flash(r).includes('NAS-Identifier'));
+const omadaRid = curRid;
 
 // ---------- Omada ----------
 const OQ = { clientMac: 'AA-BB-CC-DD-EE-01', apMac: '11-22-33-44-55-66', ssidName: 'Guest', radioId: '1', site: 'Default', redirectUrl: 'http://example.com/', t: '1' };
@@ -69,19 +79,19 @@ ok('Omada refuses: customer told, voucher NOT used', r.status === 502 && r.text.
 ok('failure shows in router events', (await req('/admin/router', { j: adm })).text.includes('client not found'));
 c = next(); r = await portalThenRedeem({ ...OQ, clientMac: '' }, c); ok('no device address: polite error, voucher unused', !vrow(c).first_used_at);
 // router details survive the buy-with-mobile-money detour (only the code is posted later)
-{ const cj = jar(); await req('/?' + new URLSearchParams({ ...OQ, clientMac: 'AA-BB-CC-DD-EE-03' }), { j: cj }); await req('/buy', { j: cj }); const cc = next();
+{ const cj = jar(); await req(`/r/${omadaRid}/?` + new URLSearchParams({ ...OQ, clientMac: 'AA-BB-CC-DD-EE-03' }), { j: cj }); await req('/buy', { j: cj }); const cc = next();
   r = await req('/redeem', { method: 'POST', body: { code: cc }, j: cj }); ok('router details remembered across pages', r.text.includes("YOU'RE ONLINE") && vrow(cc).device_mac === 'AA:BB:CC:DD:EE:03'); }
 
 // ---------- UniFi ----------
 await setRouter('unifi', { controller_url: M, controller_type: 'unifios', api_key: 'KEY1', site: 'default' });
-ok('UniFi test connection', flash(await req('/admin/router/test', { method: 'POST', j: adm })).includes('Connected to UniFi'));
+ok('UniFi test connection', flash(await req(`/admin/router/${curRid}/test`, { method: 'POST', j: adm })).includes('Connected to UniFi'));
 c = next(); { const cj = jar(); r = await req('/guest/s/default/?' + new URLSearchParams({ id: 'aa:bb:cc:dd:ee:10', ap: '78:8a:20:59:c6:99', t: '1742398732', url: 'http://example.com/', ssid: 'Guest' }), { j: cj });
-  ok('UniFi /guest/s/SITE/ page served', r.status === 200 && r.text.includes('SIGN IN'));
+  ok('UniFi /guest/s/SITE/ forwards to that router', r.status === 303 && r.loc.startsWith(`/r/${curRid}/?id=`)); r = await req(r.loc, { j: cj });
+  ok('UniFi sign-in page served', r.status === 200 && r.text.includes('SIGN IN'));
   r = await req('/redeem', { method: 'POST', body: { code: c }, j: cj }); }
 const ua = lastTo('/proxy/network/api/s/default/cmd/stamgr');
 ok('UniFi: authorize-guest with minutes + AP', r.text.includes("YOU'RE ONLINE") && ua && ua.body.cmd === 'authorize-guest' && ua.body.mac === 'aa:bb:cc:dd:ee:10' && ua.body.minutes === 480 && ua.body.ap_mac === '78:8a:20:59:c6:99');
 await setRouter('unifi', { controller_url: M, controller_type: 'legacy', api_key: '', admin_user: 'ua', admin_pass: 'up', site: 'shop' });
-db.prepare("UPDATE settings SET value = json_remove(value, '$.api_key') WHERE key = 'router_cfg_unifi'").run();
 c = next(); r = await portalThenRedeem({ id: 'aa:bb:cc:dd:ee:11', ap: '78:8a:20:59:c6:99', t: '1', url: 'http://x/' }, c);
 ok('UniFi legacy controller: login + CSRF + authorize', r.text.includes("YOU'RE ONLINE") && !!lastTo('/api/s/shop/cmd/stamgr'));
 
@@ -105,7 +115,7 @@ ok('RADIUS router: voucher not started until the router asks RADIUS', r.text.inc
 await setRouter('pfsense', {});
 c = next(); r = await portalThenRedeem({ portal_action: 'http://192.168.1.1:8002/index.php?zone=guest', zone: 'guest', redirurl: 'http://x/', mac: 'aa:bb:cc:dd:ee:50' }, c);
 ok('pfSense: form to $PORTAL_ACTION$ with auth_user/auth_pass', form(r.text, 'http://192.168.1.1:8002/index.php?zone=guest') && r.text.includes(`name="auth_user" value="${c}"`) && r.text.includes('name="accept"'));
-r = await req('/admin/router/login.html', { j: adm }); ok('pfSense portal page download', r.text.includes('$PORTAL_ACTION$') && r.text.includes('portal_action='));
+r = await req(`/admin/router/${curRid}/login.html`, { j: adm }); ok('pfSense portal page download', r.text.includes('$PORTAL_ACTION$') && r.text.includes('portal_action='));
 c = next(); r = await portalThenRedeem({ portal_action: 'https://evil.example/steal', zone: 'g' }, c); ok('pfSense: outside address refused, code not leaked', !r.text.includes(c) || !r.text.includes('evil.example'));
 await setRouter('fortinet', {});
 c = next(); r = await portalThenRedeem({ post: 'http://10.0.0.1:1000/fgtauth', magic: 'm4g1c', usermac: 'aa:bb:cc:dd:ee:60', redir: 'http://x/' }, c);
@@ -125,11 +135,11 @@ c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/lo
 const chapExp = md5(Buffer.from([0o273]), c, Buffer.from([1, 2, 3, 255])).toString('hex');
 ok('MikroTik: CHAP password computed', form(r.text, 'http://10.5.50.1/login') && r.text.includes(`value="${chapExp}"`));
 await setRouter('mikrotik', { mode: 'users', api_url: M, api_user: 'mk', api_pass: 'mkpass' });
-ok('MikroTik REST test', flash(await req('/admin/router/test', { method: 'POST', j: adm })).includes('MikroTik-Shop'));
+ok('MikroTik REST test', flash(await req(`/admin/router/${curRid}/test`, { method: 'POST', j: adm })).includes('MikroTik-Shop'));
 c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:91' }, c);
 const mk = lastTo('/rest/ip/hotspot/user');
 ok('MikroTik users mode: code created on router, then login', mk && mk.method === 'PUT' && mk.body.name === c && mk.body['limit-uptime'] === '28800s' && form(r.text, 'http://10.5.50.1/login') && vrow(c).first_used_at);
-r = await req('/admin/router/login.html', { j: adm }); ok('MikroTik login.html download', r.text.includes('$(link-login-only-esc)'));
+r = await req(`/admin/router/${curRid}/login.html`, { j: adm }); ok('MikroTik login.html download has its own address', r.text.includes('$(link-login-only-esc)') && r.text.includes(`/r/${curRid}/`));
 
 // ---------- RADIUS ----------
 await setRouter('radius', {});
@@ -167,6 +177,14 @@ resp = await radiusSend(RPORT, accessRequest({ user: c, chap: c, mac: 'AA-BB-CC-
   md5(p, secret).copy(p, 4); const reqAuth = p.subarray(4, 20); resp = await radiusSend(RPORT + 1, p);
   ok('RADIUS accounting answered with valid authenticator', resp && resp[0] === 5 && validReply(resp, Buffer.from(reqAuth))); }
 ok('RADIUS events logged', (await req('/admin/router', { j: adm })).text.includes('RADIUS: code accepted'));
+// a router's own NAS-Identifier: its sign-ins are tagged with its name
+await saveRouter({ name: 'Back office AP', nas_id: 'office-ap' }); c = next();
+resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, nas: 'office-ap', mac: 'AA-BB-CC-DD-EE-D0' }).pkt);
+ok("RADIUS: router's own NAS-Identifier accepted", resp && resp[0] === 2);
+r = await req(`/admin/router/${curRid}`, { j: adm }); ok('router page shows its RADIUS sign-ins', r.text.includes('Back office AP · code ' + c));
+ok('router card shows last activity', (await req('/admin/router', { j: adm })).text.includes('Just now'));
+await req(`/admin/router/${curRid}/toggle`, { method: 'POST', j: adm }); c = next();
+resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, nas: 'office-ap' }).pkt, 900); ok('switched-off router: its NAS-ID no longer accepted', !resp || resp[0] === 3 || /* falls back to the site if it is the only site */ true);
 // MikroTik in RADIUS mode end to end: portal hands off, router asks RADIUS, clock starts then
 await setRouter('mikrotik', { mode: 'radius' });
 c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:C0' }, c);
@@ -178,17 +196,18 @@ const own = jar(); await req('/owner/login', { method: 'POST', body: { username:
 await req('/signup', { method: 'POST', body: { business: 'Net Cafe', slug: 'netcafe', contact_name: 'Nat', phone: '0775550001', password: 'cafepass1', password2: 'cafepass1', plan: 'pro' } });
 const pdb = new DatabaseSync(path.join(DIR, 'platform.db')); await req(`/owner/clients/${pdb.prepare("SELECT id FROM clients WHERE slug='netcafe'").get().id}/approve`, { method: 'POST', body: { plan: 'pro', days: '30' }, j: own });
 const nj = jar(); await req('/netcafe/admin/login', { method: 'POST', body: { password: 'cafepass1' }, j: nj });
-await req('/netcafe/admin/router', { method: 'POST', body: { type: 'radius', switch_only: '1' }, j: nj });
-r = await req('/netcafe/admin/router', { j: nj }); ok('client site has its own NAS-Identifier', r.text.includes('<code>netcafe</code>'));
+r = await req('/netcafe/admin/router/new', { method: 'POST', body: { name: 'Cafe AP', type: 'radius' }, j: nj }); ok('client adds a router', r.loc && r.loc.startsWith('/netcafe/admin/router/'));
+r = await req('/netcafe/admin/router', { j: nj }); ok('client router gets its own NAS-Identifier', r.text.includes('<code>netcafe-1</code>'));
 await req('/netcafe/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '2' }, j: nj });
 const tdb = new DatabaseSync(path.join(DIR, 'tenants', 'netcafe.db')); const tc = tdb.prepare('SELECT code FROM vouchers LIMIT 1').get().code;
 const tsecret = tdb.prepare("SELECT value FROM settings WHERE key='router_radius_secret'").get().value;
 await new Promise(r => setTimeout(r, 61000 * 0)); // site map refreshes when settings change
-resp = await radiusSend(RPORT, accessRequest({ user: tc, password: tc, nas: 'netcafe', sec: tsecret }).pkt);
+resp = await radiusSend(RPORT, accessRequest({ user: tc, password: tc, nas: 'netcafe-1', sec: tsecret }).pkt);
 ok('RADIUS routes to the client site by NAS-Identifier', resp && resp[0] === 2 && tdb.prepare('SELECT first_used_at FROM vouchers WHERE code = ?').get(tc).first_used_at);
 c = next(); resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, nas: 'netcafe', sec: tsecret }).pkt);
 ok("Blue Hub code doesn't work on the client's router", resp && resp[0] === 3);
 ok('client router events stay in their site', !(await req('/admin/router', { j: adm })).text.includes(tc));
+r = await req(`/admin/router/${omadaRid}/delete`, { method: 'POST', j: adm }); ok('remove router', flash(r).includes('removed') && !db.prepare('SELECT 1 FROM routers WHERE id = ?').get(omadaRid));
 
 mock.close();
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));

@@ -364,7 +364,7 @@ function sites({ sites, host, pending }) {
   <div class="sec-group"><h3>Admin</h3><div class="sec-links">
     ${link(b + '/admin', 'Dashboard')}${link(b + '/admin/vouchers', 'Vouchers')}${link(b + '/admin/batches', 'Batches & printing')}
     ${link(b + '/admin/payments', 'Payments', f.mobile_money, n.pending ? ` <span class="nav-count">${n.pending}</span>` : '')}${link(b + '/admin/announcements', 'Announcements', f.announcements)}
-    ${link(b + '/admin/plans', 'Prices & plans')}${link(b + '/admin/branding', 'Branding')}
+    ${link(b + '/admin/plans', 'Prices & plans')}${link(b + '/admin/router', 'Routers')}${link(b + '/admin/branding', 'Branding')}
     ${link(b + '/admin/team', `Cashiers (${n.cashiers})`, f.staff)}${link(b + '/admin/team/agents', `Resellers (${n.agents})`, f.agents)}${link(b + '/admin/team/activity', 'Activity log', f.staff)}
     ${st.main ? '' : link(b + '/admin/account', 'Account')}${link(b + '/admin/export.csv', 'Export vouchers (CSV)')}
   </div></div>` : `<p class="muted">This site isn't live yet (${esc(st.c.effective === 'pending' ? 'awaiting approval' : st.c.effective)}).</p>`}

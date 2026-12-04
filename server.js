@@ -127,11 +127,25 @@ const encS = v => { if (!v) return ''; const iv = crypto.randomBytes(12), c = cr
   const ct = Buffer.concat([c.update(String(v), 'utf8'), c.final()]); return 'enc:' + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64'); };
 const decS = v => { if (!String(v || '').startsWith('enc:')) return v || ''; try { const b = Buffer.from(v.slice(4), 'base64'); const d = crypto.createDecipheriv('aes-256-gcm', RKEY, b.subarray(0, 12));
   d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch { return ''; } };
-function routerState() {
-  const st = db.getSettings(); const type = st.router_type || ''; const d = routers.get(type);
-  let raw = {}; try { raw = JSON.parse(st['router_cfg_' + type] || '{}'); } catch {}
+// A router's saved settings, with passwords decrypted
+function routerCfg(row) {
+  const d = row && routers.get(row.type); let raw = {}; try { raw = JSON.parse(row.cfg || '{}'); } catch {}
   const cfg = { ...raw }; if (d) for (const f of d.fields) if (f.secret) cfg[f.key] = decS(raw[f.key]);
-  return { type, d, cfg };
+  return cfg;
+}
+// Sites set up before routers became a list: turn the old single router setting into a router entry
+function migrateLegacyRouter() {
+  const st = db.getSettings(); if (!st.router_type || st.router_migrated === '1') return;
+  if (routers.get(st.router_type) && !db.listRouters().length)
+    db.createRouter({ name: 'Main router', type: st.router_type, cfg: st['router_cfg_' + st.router_type] || '{}', nas_id: st.router_nas_id || (tenant.slug() || 'bluehub') });
+  db.setSettings({ router_migrated: '1' });
+}
+const defaultNas = id => `${tenant.slug() || 'bluehub'}-${id}`;
+// Which saved router did this customer come through?
+function pickRouter(rc) {
+  if (!rc) return null;
+  if (rc.rid) { const r = db.getRouter(rc.rid); return r && r.active && r.type === rc.driver.id ? r : null; }
+  const same = db.listRouters().filter(r => r.active && r.type === rc.driver.id); return same[0] || null;
 }
 function radiusInfo(req) {
   const st = db.getSettings(); let secret = st.router_radius_secret;
@@ -143,17 +157,20 @@ const routerLog = (req, action, detail) => act(req, action, detail, 'router');
 // The router's details travel with the customer (cookie) so they still apply after buying with mobile money
 const RCTX_MAX = 3500;
 function saveRouterCtx(res, found) {
-  const v = Buffer.from(JSON.stringify({ d: found.driver.id, p: found.params, m: found.mac, i: found.ip })).toString('base64url');
+  const v = Buffer.from(JSON.stringify({ d: found.driver.id, p: found.params, m: found.mac, i: found.ip, r: found.rid || null })).toString('base64url');
   if (v.length > RCTX_MAX) return;
   res.appendHeader('Set-Cookie', `${CK('rctx')}=${encodeURIComponent(sign(v))}; Path=${tenant.cookiePath()}; HttpOnly; SameSite=Lax; Max-Age=3600`);
 }
 function readRouterCtx(req) {
   const v = unsign(cookies(req)[CK('rctx')]); if (!v) return null;
-  try { const o = JSON.parse(Buffer.from(v, 'base64url').toString('utf8')); const d = routers.get(o.d); return d ? { driver: d, params: o.p || {}, mac: o.m || null, ip: o.i || '' } : null; } catch { return null; }
+  try { const o = JSON.parse(Buffer.from(v, 'base64url').toString('utf8')); const d = routers.get(o.d); return d ? { driver: d, params: o.p || {}, mac: o.m || null, ip: o.i || '', rid: o.r || null } : null; } catch { return null; }
 }
-function noteRouterParams(req, res, query) {
+function noteRouterParams(req, res, query, rid) {
   if (!query || !Object.keys(query).length) return;
-  const found = routers.detect(query, routerState().type); if (found) saveRouterCtx(res, found);
+  const row = rid ? db.getRouter(rid) : null;
+  const found = routers.detect(query, row ? row.type : (db.listRouters()[0] || {}).type); if (!found) return;
+  if (row && row.type === found.driver.id) found.rid = row.id;
+  saveRouterCtx(res, found);
 }
 
 // ---------- routes ----------
@@ -163,12 +180,21 @@ const route = (method, pattern, handler, opts = {}) => routes.push({ method, re:
 // Public captive portal
 route('GET', '/', (req, res, { query }) => { noteRouterParams(req, res, query); send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req), payMethods: P.enabledMethods(db.getSettings()) })); });
 
-// UniFi sends customers to http://SERVER-IP/guest/s/SITE/ : send them to the site that uses that UniFi site
+// Each router has its own sign-in address: /r/<id>/ (the router adds its details to it)
+route('GET', '/r/:rid/', (req, res, { params, query }) => {
+  noteRouterParams(req, res, query, Number(params.rid) || null);
+  send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req), payMethods: P.enabledMethods(db.getSettings()) }));
+});
+// UniFi sends customers to http://SERVER-IP/guest/s/SITE/ : find the router (on any site) using that UniFi site
 route('GET', '/guest/s/:usite/', (req, res, { params, query }) => {
-  if (tenant.ctx().main) for (const c of platform.list()) {
-    if (c.effective !== 'active') continue;
-    const hit = tenant.run(siteCtx(c), () => { const r = routerState(); return r.type === 'unifi' && (r.cfg.site || 'default') === params.usite; });
-    if (hit) return redirect(res, `/${c.slug}/?${new URLSearchParams(query)}`);
+  const find = () => db.listRouters().find(r => r.active && r.type === 'unifi' && (routerCfg(r).site || 'default') === params.usite);
+  if (tenant.ctx().main) {
+    const mine = find(); if (mine) return redirect(res, `/r/${mine.id}/?${new URLSearchParams(query)}`);
+    for (const c of platform.list()) {
+      if (c.effective !== 'active') continue;
+      const hit = tenant.run(siteCtx(c), find);
+      if (hit) return redirect(res, `/${c.slug}/r/${hit.id}/?${new URLSearchParams(query)}`);
+    }
   }
   noteRouterParams(req, res, query);
   send(res, 200, V.portal({ plans: db.listPlans(), params: query, publicUrl: publicUrl(req), payMethods: P.enabledMethods(db.getSettings()) }));
@@ -243,12 +269,13 @@ route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringif
 route('POST', '/redeem', async (req, res) => {
   const body = await readBody(req); const ip = clientIp(req);
   if (guessLimited(req, res)) return send(res, 429, V.portal({ error: 'Too many attempts. Try again in a few minutes.', plans: db.listPlans(), params: body }));
-  const rs = routerState();
-  const rc = routers.detect(body, rs.type) || readRouterCtx(req);   // router details from the form, or remembered
-  if (!rc && rs.d) {                                                 // a router is set up, but this visit didn't come through it
+  migrateLegacyRouter();
+  const saved = db.listRouters().filter(r => r.active);
+  const rc = routers.detect(body, (saved[0] || {}).type) || readRouterCtx(req);   // router details from the form, or remembered
+  if (!rc && saved.length) {                                         // routers are set up, but this visit didn't come through one
     const chk = db.redeem(body.code, { mac: body.mac, ip, dryRun: true });
     if (!chk.ok) { guessFailed(req, res); return send(res, 400, V.portal({ error: chk.error, plans: db.listPlans(), params: body })); }
-    if (rs.d.id === 'radius') return send(res, 200, RV.useOnRouter({ voucher: chk.voucher }));
+    if (saved.every(r => r.type === 'radius')) return send(res, 200, RV.useOnRouter({ voucher: chk.voucher }));
     return send(res, 400, RV.failed({ message: 'Connect to our WiFi first, then enter your code on the sign-in page that pops up (or open any website to bring it up).', code: chk.voucher.code }));
   }
   if (!rc) {                                                         // no router set up: just start the voucher
@@ -256,9 +283,10 @@ route('POST', '/redeem', async (req, res) => {
     if (!r.ok) { guessFailed(req, res); return send(res, 400, V.portal({ error: r.error, plans: db.listPlans(), params: body })); }
     return send(res, 200, V.connected({ voucher: r.voucher, firstUse: r.firstUse, dst: /^https?:\/\//.test(body.dst || '') ? body.dst : '' }));
   }
-  const d = rc.driver, cfg = rs.type === d.id ? rs.cfg : {};
+  const d = rc.driver, row = pickRouter(rc), cfg = row ? routerCfg(row) : {};
   // If this router checks codes with our RADIUS server, only check here: the router's RADIUS request starts the clock
-  const viaRadius = rs.type === d.id && routers.needsRadius(d, cfg) && !(d.id === 'mikrotik' && cfg.mode === 'users');
+  const viaRadius = !!row && routers.needsRadius(d, cfg) && !(d.id === 'mikrotik' && cfg.mode === 'users');
+  const rname = row ? row.name : d.name.split(' (')[0];
   const check = db.redeem(body.code, { mac: rc.mac, ip: rc.ip || ip, dryRun: true });
   if (!check.ok) { guessFailed(req, res); return send(res, 400, V.portal({ error: check.error, plans: db.listPlans(), params: body })); }
   if (d.kind === 'api' && !rc.mac) return send(res, 400, RV.failed({ message: 'Your device was not recognised by the WiFi. Disconnect from the WiFi, connect again and open this page from the pop-up.', code: check.voucher.code }));
@@ -267,17 +295,17 @@ route('POST', '/redeem', async (req, res) => {
     if (d.before) await d.before({ s: cfg, code: check.voucher.code, v: check.voucher });
     result = await d.handoff({ q: rc.params, code: check.voucher.code, v: check.voucher, s: cfg });
   } catch (e) {
-    routerLog(req, 'Router hand-off failed', `${d.name.split(' (')[0]}: ${e.message} · code ${check.voucher.code}`);
+    routerLog(req, 'Router hand-off failed', `${rname}: ${e.message} · code ${check.voucher.code}`); if (row) db.touchRouter(row.id, 'Hand-off failed: ' + e.message);
     return send(res, 502, RV.failed({ message: "We couldn't switch on your internet right now.", code: check.voucher.code }));
   }
-  if (result.kind === 'error') { routerLog(req, 'Router hand-off refused', `${result.message} · code ${check.voucher.code}`); return send(res, 400, RV.failed({ message: result.message, code: check.voucher.code })); }
+  if (result.kind === 'error') { routerLog(req, 'Router hand-off refused', `${rname}: ${result.message} · code ${check.voucher.code}`); return send(res, 400, RV.failed({ message: result.message, code: check.voucher.code })); }
   let voucher = check.voucher, firstUse = check.firstUse;
   if (!viaRadius) {                                     // start the voucher now
     const r = db.redeem(body.code, { mac: rc.mac, ip: rc.ip || ip });
     if (!r.ok) return send(res, 400, V.portal({ error: r.error, plans: db.listPlans(), params: body }));
     voucher = r.voucher; firstUse = r.firstUse;
   }
-  routerLog(req, 'Customer sent to router', `${d.name.split(' (')[0]} · code ${voucher.code}${rc.mac ? ' · ' + rc.mac : ''}`);
+  routerLog(req, 'Customer sent to router', `${rname} · code ${voucher.code}${rc.mac ? ' · ' + rc.mac : ''}`); if (row) db.touchRouter(row.id, `Customer signed in (${voucher.code})`);
   if (result.kind === 'done') return send(res, 200, V.connected({ voucher, firstUse, dst: result.url || '' }));
   if (result.kind === 'none') return send(res, 200, RV.useOnRouter({ voucher }));
   if (viaRadius) return send(res, 200, RV.connecting({ voucher, result }));
@@ -560,46 +588,76 @@ route('GET', '/agent/batches/:id/print', (req, res, { params }) => {
   send(res, 200, V.print({ batch, rows: db.listVouchers({ batch: batch.id, limit: 5000 }).reverse(), portalUrl: tenant.ctx().main ? PORTAL_URL : hostLabel(req) + tenant.base(), back: '/agent' }));
 });
 
-// ---------- Router page ----------
+// ---------- Routers (list, add, settings) ----------
+const routerSetupCtx = (req, row) => { const radius = radiusInfo(req);
+  return { portal: publicUrl(req) + `r/${row.id}/`, host: hostLabel(req).replace(/:\d+$/, ''), base: tenant.base() + `/r/${row.id}`, radius: { ...radius, nasId: row.nas_id || defaultNas(row.id) }, s: routerCfg(row), ip: radius.ip }; };
+const routerEvents = row => db.listActivity({ actor: 'router', limit: 200 }).filter(e => !row || String(e.detail || '').startsWith(row.name)).slice(0, 30);
 route('GET', '/admin/router', (req, res) => {
-  const rs = routerState(); const d = rs.d;
-  const drivers = routers.list().map(x => ({ ...x, needsRadiusNow: x.id === rs.type && routers.needsRadius(x, rs.cfg) }));
-  send(res, 200, RV.routerPage({ drivers, current: rs.type, cfg: rs.cfg, radius: radiusInfo(req), portal: publicUrl(req), host: hostLabel(req).replace(/:\d+$/, ''), base: tenant.base(),
-    events: db.listActivity({ actor: 'router', limit: 30 }), flash: takeFlash(req, res), radiusOn: !!radiusRunning, hasLogin: !!(d && d.loginHtml) }));
+  migrateLegacyRouter(); const list = db.listRouters();
+  send(res, 200, RV.routersList({ routers: list, drivers: routers.list(), radius: radiusInfo(req), radiusOn: !!radiusRunning,
+    needRadius: list.some(r => r.active && routers.needsRadius(routers.get(r.type), routerCfg(r))), events: routerEvents(null), flash: takeFlash(req, res) }));
 }, A);
-route('POST', '/admin/router', async (req, res) => {
+route('GET', '/admin/router/new', (req, res) => send(res, 200, RV.routerNew({ drivers: routers.list() })), A);
+route('POST', '/admin/router/new', async (req, res) => {
   const b = await readBody(req); const d = routers.get(b.type);
-  if (!d) return redirect(res, '/admin/router', flashCookie('error', 'Pick your router brand.'));
-  const st = db.getSettings(); let old = {}; try { old = JSON.parse(st['router_cfg_' + d.id] || '{}'); } catch {}
-  const out = { ...old };
-  if (b.switch_only !== '1') {
-    for (const f of d.fields) {
-      const v = String(b[f.key] ?? '').trim().slice(0, 500);
-      if (f.secret) { if (v) out[f.key] = encS(v); }
-      else if (f.type === 'select') { if (f.options.some(([o]) => o === v)) out[f.key] = v; }
-      else out[f.key] = v;
-      if (f.key.endsWith('_url') && out[f.key] && !/^https?:\/\/[^\s]+$/i.test(out[f.key])) return redirect(res, '/admin/router', flashCookie('error', `${f.label}: start the address with http:// or https://`));
-    }
-    out.allowed_hosts = String(b.allowed_hosts || '').toLowerCase().replace(/[^a-z0-9.,\-]/g, '').slice(0, 300);
-    const missing = d.fields.filter(f => f.required && !out[f.key]).map(f => f.label);
-    if (missing.length) { db.setSettings({ router_type: d.id, ['router_cfg_' + d.id]: JSON.stringify(out) }); return redirect(res, '/admin/router', flashCookie('error', `Saved. Still needed: ${missing.join(', ')}.`)); }
-  }
-  db.setSettings({ router_type: d.id, ['router_cfg_' + d.id]: JSON.stringify(out) }); radiusSites.at = 0;
-  act(req, b.switch_only === '1' ? 'Chose router' : 'Saved router settings', d.name.split(' (')[0]);
-  redirect(res, '/admin/router', flashCookie('ok', b.switch_only === '1' ? `${d.name.split(' (')[0]} selected. Follow the steps on the right.` : 'Router settings saved.'));
-}, A);
-route('POST', '/admin/router/test', async (req, res) => {
-  const rs = routerState(); if (!rs.d || !rs.d.test) return redirect(res, '/admin/router', flashCookie('error', 'Nothing to test for this router.'));
-  try { const msg = await rs.d.test(rs.cfg); routerLog(req, 'Connection test passed', msg); redirect(res, '/admin/router', flashCookie('ok', msg)); }
-  catch (e) { routerLog(req, 'Connection test failed', e.message); redirect(res, '/admin/router', flashCookie('error', `Test failed: ${e.message}`)); }
-}, A);
-route('GET', '/admin/router/login.html', (req, res) => {
-  const rs = routerState(); if (!rs.d || !rs.d.loginHtml) return send(res, 404, 'Not found', 'text/plain');
-  send(res, 200, Buffer.from(rs.d.loginHtml({ portal: publicUrl(req).replace(/\/$/, '') + '/' })), 'application/octet-stream', { 'Content-Disposition': `attachment; filename="${rs.d.id === 'pfsense' ? 'captiveportal.html' : 'login.html'}"` });
+  const name = String(b.name || '').trim().slice(0, 60), location = String(b.location || '').trim().slice(0, 80);
+  if (!name) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, error: 'Give the router a name, e.g. "Main shop router".' }));
+  if (!d) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, error: 'Pick the router brand.' }));
+  const cfg = {}; for (const f of d.fields) if (f.default != null) cfg[f.key] = f.default;
+  const id = db.createRouter({ name, location, type: d.id, cfg: JSON.stringify(cfg) });
+  db.updateRouter(id, { nas_id: defaultNas(id) }); radiusSites.at = 0;
+  act(req, 'Added router', `${name} (${d.name.split(' (')[0]})`);
+  redirect(res, `/admin/router/${id}`, flashCookie('ok', `${name} added. Fill in its connection details and follow the steps.`));
 }, A);
 route('POST', '/admin/router/radius-secret', (req, res) => {
   db.setSettings({ router_radius_secret: crypto.randomBytes(15).toString('base64url') }); radiusSites.at = 0; act(req, 'Made a new RADIUS secret');
-  redirect(res, '/admin/router', flashCookie('ok', 'New shared secret made. Enter it on the router.'));
+  redirect(res, '/admin/router', flashCookie('ok', 'New shared secret made. Enter it on each RADIUS router.'));
+}, A);
+const routerRow = (res, id) => { const r = db.getRouter(Number(id)); if (!r || !routers.get(r.type)) { redirect(res, '/admin/router', flashCookie('error', 'Router not found.')); return null; } return r; };
+route('GET', '/admin/router/:rid', (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const cfg = routerCfg(r);
+  send(res, 200, RV.routerEdit({ r, d, cfg, ctx: routerSetupCtx(req, r), radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
+    flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg) }));
+}, A);
+route('POST', '/admin/router/:rid', async (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const b = await readBody(req);
+  const back = (t, m) => redirect(res, `/admin/router/${r.id}`, flashCookie(t, m));
+  let out = {}; try { out = JSON.parse(r.cfg || '{}'); } catch {}
+  for (const f of d.fields) {
+    const v = String(b[f.key] ?? '').trim().slice(0, 500);
+    if (f.secret) { if (v) out[f.key] = encS(v); }
+    else if (f.type === 'select') { if (f.options.some(([o]) => o === v)) out[f.key] = v; }
+    else out[f.key] = v;
+    if (f.key.endsWith('_url') && out[f.key] && !/^https?:\/\/[^\s]+$/i.test(out[f.key])) return back('error', `${f.label}: start the address with http:// or https://`);
+  }
+  out.allowed_hosts = String(b.allowed_hosts || '').toLowerCase().replace(/[^a-z0-9.,\-]/g, '').slice(0, 300);
+  const name = String(b.name || '').trim().slice(0, 60) || r.name;
+  const nas = String(b.nas_id || '').trim();
+  if (nas && !/^[A-Za-z0-9._-]{3,40}$/.test(nas)) return back('error', 'NAS-Identifier: 3–40 letters, numbers, dots, dashes or underscores.');
+  if (nas && db.listRouters().some(x => x.id !== r.id && (x.nas_id || '').toLowerCase() === nas.toLowerCase())) return back('error', 'Another router already uses that NAS-Identifier.');
+  db.updateRouter(r.id, { name, location: String(b.location || '').trim().slice(0, 80) || null, cfg: JSON.stringify(out), nas_id: nas || defaultNas(r.id), notes: String(b.notes || '').trim().slice(0, 500) || null });
+  radiusSites.at = 0; act(req, 'Saved router settings', name);
+  const missing = d.fields.filter(f => f.required && !out[f.key]).map(f => f.label);
+  back(missing.length ? 'error' : 'ok', missing.length ? `Saved. Still needed: ${missing.join(', ')}.` : 'Router saved.');
+}, A);
+route('POST', '/admin/router/:rid/test', async (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type);
+  const back = (t, m) => redirect(res, `/admin/router/${r.id}`, flashCookie(t, m));
+  if (!d.test) return back('error', 'Nothing to test for this router.');
+  try { const msg = await d.test(routerCfg(r)); routerLog(req, 'Connection test passed', `${r.name}: ${msg}`); db.touchRouter(r.id, 'Connection test passed'); back('ok', msg); }
+  catch (e) { routerLog(req, 'Connection test failed', `${r.name}: ${e.message}`); back('error', `Test failed: ${e.message}`); }
+}, A);
+route('POST', '/admin/router/:rid/toggle', (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; db.updateRouter(r.id, { active: r.active ? 0 : 1 }); radiusSites.at = 0;
+  act(req, r.active ? 'Switched off router' : 'Switched on router', r.name); redirect(res, `/admin/router/${r.id}`, flashCookie('ok', `${r.name} switched ${r.active ? 'off' : 'on'}.`));
+}, A);
+route('POST', '/admin/router/:rid/delete', (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; db.deleteRouter(r.id); radiusSites.at = 0;
+  act(req, 'Removed router', r.name); redirect(res, '/admin/router', flashCookie('ok', `${r.name} removed.`));
+}, A);
+route('GET', '/admin/router/:rid/login.html', (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); if (!d.loginHtml) return send(res, 404, 'Not found', 'text/plain');
+  send(res, 200, Buffer.from(d.loginHtml({ portal: routerSetupCtx(req, r).portal })), 'application/octet-stream', { 'Content-Disposition': `attachment; filename="${d.id === 'pfsense' ? 'captiveportal.html' : 'login.html'}"` });
 }, A);
 
 // ---------- client site: Account (plan, renewal, password) ----------
@@ -792,8 +850,10 @@ const radiusSites = { at: 0, map: new Map() };
 function radiusSiteMap() {
   if (Date.now() - radiusSites.at < 60e3) return radiusSites.map;
   const m = new Map();
-  const add = ctx => tenant.run(ctx, () => { const st = db.getSettings(); if (!st.router_radius_secret) return;
-    m.set((st.router_nas_id || tenant.slug() || 'bluehub').toLowerCase(), { secret: st.router_radius_secret, ctx, run: fn => tenant.run({ ...ctx }, fn) }); });
+  const add = ctx => tenant.run(ctx, () => { migrateLegacyRouter(); const st = db.getSettings(); if (!st.router_radius_secret) return;
+    const entry = rid => ({ secret: st.router_radius_secret, ctx, routerId: rid, run: fn => tenant.run({ ...ctx }, fn) });
+    m.set((st.router_nas_id || tenant.slug() || 'bluehub').toLowerCase(), entry(null));
+    for (const r of db.listRouters()) if (r.active && r.nas_id) m.set(r.nas_id.toLowerCase(), entry(r.id)); });
   add({ ...tenant.MAIN });
   for (const c of platform.list()) if (c.effective === 'active') { try { add(siteCtx(c)); } catch (e) { console.error(e); } }
   radiusSites.map = m; radiusSites.at = Date.now(); return m;
@@ -806,7 +866,9 @@ if (process.env.RADIUS_PORT) {
       return r.ok ? { ok: true, seconds: routers.secondsLeft(r.voucher), password: r.voucher.code } : r;
     },
     log: (kind, info, site) => { const fn = () => db.logActivity('router', kind === 'accept' ? 'RADIUS: code accepted' : kind === 'reject' ? 'RADIUS: code refused' : 'RADIUS error',
-      [info.user && 'code ' + info.user, info.mac && 'device ' + info.mac, info.seconds && Math.round(info.seconds / 60) + ' min', info.why, info.nasId && 'NAS ' + info.nasId].filter(Boolean).join(' · ')); try { site ? site.run(fn) : tenant.run({ ...tenant.MAIN }, fn); } catch {} },
+      [site && site.routerId && (db.getRouter(site.routerId) || {}).name, info.user && 'code ' + info.user, info.mac && 'device ' + info.mac, info.seconds && Math.round(info.seconds / 60) + ' min', info.why, info.nasId && 'NAS ' + info.nasId].filter(Boolean).join(' · '));
+      const touch = () => { if (site && site.routerId) db.touchRouter(site.routerId, kind === 'accept' ? `RADIUS accepted ${info.user}` : `RADIUS refused ${info.user || ''}: ${info.why || ''}`); };
+      try { site ? site.run(() => { fn(); touch(); }) : tenant.run({ ...tenant.MAIN }, fn); } catch {} },
   });
   console.log(`RADIUS listening on UDP ${process.env.RADIUS_PORT} (accounting ${Number(process.env.RADIUS_PORT) + 1})`);
 }

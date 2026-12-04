@@ -44,62 +44,104 @@ function failed({ message, code }) {
 }
 
 // ---------- admin ----------
-function routerPage({ drivers, current, cfg, radius, portal, host, base, events, flash, radiusOn, hasLogin }) {
-  const d = drivers.find(x => x.id === current);
-  const ctx = { portal, host, base, radius, s: cfg, ip: radius.ip };
+const kindLabel = k => k === 'api' ? 'Switched on over the internet' : k === 'browser' ? 'Works on any hosting' : 'Uses RADIUS';
+const ago = iso => { if (!iso) return 'Not seen yet'; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+function radiusBox({ radius, radiusOn, need, showSecretBtn = true }) {
+  return `<section class="card${need ? ' router-radius-need' : ''}">
+  <h2>RADIUS login server</h2>
+  <p class="small muted">Routers that use RADIUS ask this system "may this code go online?" each time a customer signs in.</p>
+  ${radiusOn ? `<p class="email-state ok">✓ RADIUS is running on this server.</p>`
+    : `<div class="email-state off"><p><b>RADIUS isn't running on this hosting.</b> ${need ? 'A router below needs it.' : ''}</p><p class="small">Web-only hosting (like Render) can't receive RADIUS. Run this system on a VPS or a PC at the site and set <code>RADIUS_PORT=1812</code>. Routers that don't use RADIUS work without it.</p></div>`}
+  <div class="router-copy">
+    <div><span>Server</span><code>${esc(radius.host)}</code></div><div><span>Auth / accounting ports</span><code>${radius.port} / ${radius.port + 1}</code></div>
+    <div><span>Shared secret (all your routers)</span><code>${esc(radius.secret)}</code></div>
+  </div>
+  ${showSecretBtn ? `<form method="post" action="/admin/router/radius-secret" onsubmit="return confirm('Make a new shared secret? You must then enter it on every RADIUS router again.')"><button class="btn">New shared secret</button></form>` : ''}
+</section>`;
+}
+const eventsTable = events => `<section class="card table-card"><h2>Recent router events</h2><table>
+  <thead><tr><th>When</th><th>What</th><th>Details</th></tr></thead>
+  <tbody>${events.map(e => `<tr><td class="small">${fmtDate(e.at)}</td><td>${esc(e.action)}</td><td class="small act-detail">${esc(e.detail || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet. Events appear when customers sign in through a router.</td></tr>'}</tbody>
+</table></section>`;
+
+function routersList({ routers, drivers, radius, radiusOn, events, flash, needRadius }) {
+  const dn = id => (drivers.find(d => d.id === id) || { name: id }).name.split(' (')[0];
+  return layout('Router', `
+<div class="owner-head"><h1>Routers</h1><a class="btn primary" href="/admin/router/new">+ Add router</a></div>
+<p class="muted lead">Add each hotspot router or access point controller you use. Customers who connect through them go online automatically after entering or buying a code.</p>
+${routers.length ? `<div class="router-list">${routers.map(r => `<article class="router-card${r.active ? '' : ' off'}">
+  <div class="rc-head"><span class="rc-ico" aria-hidden="true">📶</span><div><b>${esc(r.name)}</b><small>${esc(dn(r.type))}${r.location ? ' · ' + esc(r.location) : ''}</small></div>${r.active ? '<span class="badge active">on</span>' : '<span class="badge expired">off</span>'}</div>
+  <dl class="rc-meta"><div><dt>Last activity</dt><dd>${esc(ago(r.last_seen_at))}</dd></div><div><dt>NAS-Identifier</dt><dd><code>${esc(r.nas_id || '—')}</code></dd></div></dl>
+  ${r.last_event ? `<p class="small muted rc-ev">${esc(r.last_event)}</p>` : ''}
+  <div class="rc-actions"><a class="btn" href="/admin/router/${r.id}">Settings &amp; setup</a></div>
+</article>`).join('')}</div>`
+  : `<section class="card router-empty"><h2>No routers yet</h2><p class="muted">Add your first router. You'll pick the brand, give it a name, enter its connection details, and get step-by-step setup instructions with your exact addresses.</p><a class="btn primary" href="/admin/router/new">+ Add router</a></section>`}
+${radiusBox({ radius, radiusOn, need: needRadius })}
+${eventsTable(events)}`, { admin: true, flash });
+}
+
+function routerNew({ drivers, values = {}, error }) {
+  return layout('Router', `
+<p><a href="/admin/router">← All routers</a></p>
+<h1>Add a router</h1>
+${error ? `<div class="flash error">${esc(error)}</div>` : ''}
+<form method="post" action="/admin/router/new" class="card stack router-new">
+  <div class="brand-row">
+    <label>Name<input name="name" value="${esc(values.name || '')}" maxlength="60" required placeholder="e.g. Main shop router"></label>
+    <label>Location (optional)<input name="location" value="${esc(values.location || '')}" maxlength="80" placeholder="e.g. Broad Street, Monrovia"></label>
+  </div>
+  <fieldset class="router-pick-fs"><legend>Brand / type</legend>
+    <div class="router-pick">${drivers.map(x => `<label class="router-opt${x.id === values.type ? ' on' : ''}"><input type="radio" name="type" value="${x.id}"${x.id === values.type ? ' checked' : ''} required>
+      <span><b>${esc(x.name)}</b><small>${kindLabel(x.kind)}</small></span></label>`).join('')}</div>
+  </fieldset>
+  <div class="row-btns"><button class="btn primary">Add router &amp; continue</button><a class="btn" href="/admin/router">Cancel</a></div>
+</form>
+<script>document.querySelectorAll('.router-opt input').forEach(function(r){ r.addEventListener('change', function(){ document.querySelectorAll('.router-opt').forEach(function(l){ l.classList.toggle('on', l.contains(document.querySelector('.router-opt input:checked'))); }); }); });</script>`, { admin: true });
+}
+
+function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR }) {
   const field = f => {
     const val = cfg[f.key] ?? f.default ?? '';
-    if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.key}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(val) === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${f.help ? `<small class="muted">${esc(f.help)}</small>` : ''}</label>`;
-    if (f.secret) return `<label>${esc(f.label)}<input type="password" name="${f.key}" value="" placeholder="${cfg[f.key] ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password">${f.help ? `<small class="muted">${esc(f.help)}</small>` : ''}</label>`;
-    return `<label>${esc(f.label)}<input name="${f.key}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}">${f.help ? `<small class="muted">${esc(f.help)}</small>` : ''}</label>`;
+    const help = f.help ? `<small class="muted">${esc(f.help)}</small>` : '';
+    if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.key}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(val) === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${help}</label>`;
+    if (f.secret) return `<label>${esc(f.label)}<input type="password" name="${f.key}" value="" placeholder="${cfg[f.key] ? '•••••••• (saved, leave empty to keep)' : ''}" autocomplete="new-password">${help}</label>`;
+    return `<label><span>${esc(f.label)}${f.required ? ' <span class="req">*</span>' : ''}</span><input name="${f.key}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}">${help}</label>`;
   };
-  const needsR = d && d.needsRadiusNow;
   return layout('Router', `
-<h1>Router</h1>
-<p class="muted lead">Connect your hotspot router or access points so customers go online automatically after entering a voucher code or buying one.</p>
+<p><a href="/admin/router">← All routers</a></p>
+<div class="owner-head"><h1>${esc(r.name)}</h1>${r.active ? '<span class="badge active">on</span>' : '<span class="badge expired">off</span>'}</div>
+<p class="muted">${esc(d.name)}${r.location ? ' · ' + esc(r.location) : ''}</p>
 <div class="router-grid">
   <section class="card">
-    <h2>1. Your router</h2>
-    <form method="post" action="/admin/router" class="stack" id="router-form">
-      <div class="router-pick" role="radiogroup" aria-label="Router brand">
-        ${drivers.map(x => `<label class="router-opt${x.id === current ? ' on' : ''}"><input type="radio" name="type" value="${x.id}"${x.id === current ? ' checked' : ''}>
-          <span><b>${esc(x.name)}</b><small>${x.kind === 'api' ? 'Switched on over the internet' : x.kind === 'browser' ? 'Works on any hosting' : 'Uses RADIUS'}</small></span></label>`).join('')}
+    <h2>1. Router information</h2>
+    <form method="post" action="/admin/router/${r.id}" class="stack">
+      <div class="brand-row">
+        <label>Name<input name="name" value="${esc(r.name)}" maxlength="60" required></label>
+        <label>Location<input name="location" value="${esc(r.location || '')}" maxlength="80"></label>
       </div>
-      ${d && d.fields.length ? `<h3>Settings for ${esc(d.name.split(' (')[0])}</h3>${d.fields.map(field).join('')}` : ''}
+      ${d.fields.map(field).join('')}
+      <label>NAS-Identifier (RADIUS)<input name="nas_id" value="${esc(r.nas_id || '')}" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}"><small class="muted">The name this router sends to the RADIUS server. Set the same on the router.</small></label>
+      <label>Notes (optional)<textarea name="notes" rows="2" maxlength="500" placeholder="e.g. model, serial number, admin login location">${esc(r.notes || '')}</textarea></label>
       <details class="router-adv"><summary>Advanced</summary>
         <label>Extra router login addresses allowed (comma separated)<input name="allowed_hosts" value="${esc(cfg.allowed_hosts || '')}" placeholder="e.g. hotspot.mysite.com"><small class="muted">Private network addresses (10.x, 192.168.x, …) are always allowed. Codes are never sent anywhere else.</small></label>
       </details>
       <div class="row-btns"><button class="btn primary">Save router</button></div>
     </form>
-    ${d && d.test ? `<form method="post" action="/admin/router/test" class="row-btns"><button class="btn">Test connection</button></form>` : ''}
+    <div class="row-btns">
+      ${d.test ? `<form method="post" action="/admin/router/${r.id}/test"><button class="btn">Test connection</button></form>` : ''}
+      <form method="post" action="/admin/router/${r.id}/toggle"><button class="btn">${r.active ? 'Switch off' : 'Switch on'}</button></form>
+      <form method="post" action="/admin/router/${r.id}/delete" onsubmit="return confirm('Remove ${esc(r.name)}? Customers coming through it will no longer be switched on.')"><button class="btn reject">Remove</button></form>
+    </div>
   </section>
-
   <section class="card">
     <h2>2. Set it up</h2>
-    ${d ? `<ol class="router-steps">${d.setup(ctx).map(x => `<li>${x}</li>`).join('')}</ol>
-      ${hasLogin ? `<p><a class="btn" href="/admin/router/login.html" download="${d.id === 'pfsense' ? 'captiveportal.html' : 'login.html'}">Download ${d.id === 'pfsense' ? 'portal page' : 'login.html'}</a></p>` : ''}
-      <div class="router-copy"><div><span>Your sign-in page</span><code>${esc(portal)}</code></div><div><span>Allow before login (walled garden)</span><code>${esc(host)}</code></div></div>`
-      : '<p class="muted">Pick your router brand on the left and save. The exact steps for it appear here.</p>'}
+    <div class="router-copy"><div><span>This router's sign-in page</span><code>${esc(ctx.portal)}</code></div><div><span>Allow before login (walled garden)</span><code>${esc(ctx.host)}</code></div></div>
+    <ol class="router-steps">${d.setup(ctx).map(x => `<li>${x}</li>`).join('')}</ol>
+    ${hasLogin ? `<p><a class="btn" href="/admin/router/${r.id}/login.html" download="${d.id === 'pfsense' ? 'captiveportal.html' : 'login.html'}">Download ${d.id === 'pfsense' ? 'portal page' : 'login.html'}</a></p>` : ''}
   </section>
 </div>
-
-<section class="card${needsR ? ' router-radius-need' : ''}">
-  <h2>RADIUS login server</h2>
-  <p class="small muted">Routers that use RADIUS ask this system "may this code go online?" each time a customer signs in.</p>
-  ${radiusOn ? `<p class="email-state ok">✓ RADIUS is running on this server.</p>`
-    : `<div class="email-state off"><p><b>RADIUS isn't running on this hosting.</b> ${needsR ? 'Your router needs it.' : ''}</p><p class="small">Web-only hosting (like Render) can't receive RADIUS. Run this system on a VPS or a PC at the site and set <code>RADIUS_PORT=1812</code>. The other router types work without it.</p></div>`}
-  <div class="router-copy">
-    <div><span>Server</span><code>${esc(radius.host)}</code></div><div><span>Auth / accounting ports</span><code>${radius.port} / ${radius.port + 1}</code></div>
-    <div><span>Shared secret</span><code>${esc(radius.secret)}</code></div><div><span>NAS-Identifier</span><code>${esc(radius.nasId)}</code></div>
-  </div>
-  <form method="post" action="/admin/router/radius-secret" onsubmit="return confirm('Make a new shared secret? You must then enter it on the router again.')"><button class="btn">New shared secret</button></form>
-</section>
-
-<section class="card table-card"><h2>Recent router events</h2><table>
-  <thead><tr><th>When</th><th>What</th><th>Details</th></tr></thead>
-  <tbody>${events.map(e => `<tr><td class="small">${fmtDate(e.at)}</td><td>${esc(e.action)}</td><td class="small act-detail">${esc(e.detail || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet. Events appear when customers sign in through the router.</td></tr>'}</tbody>
-</table></section>
-<script>document.querySelectorAll('.router-opt input').forEach(function(r){ r.addEventListener('change', function(){ var f = document.getElementById('router-form'); var k = document.createElement('input'); k.type = 'hidden'; k.name = 'switch_only'; k.value = '1'; f.appendChild(k); f.submit(); }); });</script>`, { admin: true, flash });
+${needsR ? radiusBox({ radius, radiusOn, need: true, showSecretBtn: false }) : ''}
+${eventsTable(events)}`, { admin: true, flash });
 }
 
-module.exports = { connecting, useOnRouter, failed, routerPage, handoffHtml };
+module.exports = { connecting, useOnRouter, failed, handoffHtml, routersList, routerNew, routerEdit };

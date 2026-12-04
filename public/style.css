@@ -905,3 +905,17 @@ body.voucher .site-foot,body.auth .site-foot{width:max-content;max-width:calc(10
 .router-adv summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 .router-adv[open] summary{margin-bottom:.6rem}
 .router-radius-need{border-color:#ffcc00}
+
+/* ---------- Routers list ---------- */
+.owner-head .btn{margin-left:auto}
+.router-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.9rem;margin-bottom:1rem}
+.router-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.1rem 1.2rem;display:flex;flex-direction:column;gap:.7rem}
+.router-card.off{opacity:.7}
+.rc-head{display:flex;align-items:center;gap:.7rem}.rc-head div{display:flex;flex-direction:column;min-width:0;flex:1}.rc-head b{font-size:1.02rem}.rc-head small{color:var(--muted);font-size:.82rem}
+.rc-ico{flex:none;width:2.5rem;height:2.5rem;border-radius:50%;display:grid;place-items:center;background:#020560;font-size:1.1rem}
+.rc-meta{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:0}.rc-meta dt{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.rc-meta dd{margin:.1rem 0 0;font-weight:600;font-size:.9rem;overflow:hidden;text-overflow:ellipsis}
+.rc-ev{margin:0}.rc-actions{margin-top:auto}
+.router-empty{text-align:center;padding:2.2rem 1.5rem;margin-bottom:1rem}.router-empty p{max-width:520px;margin:0 auto 1rem}
+.router-pick-fs{border:0;padding:0;margin:0}.router-pick-fs legend{font-size:.85rem;color:var(--muted);margin-bottom:.4rem}
+.router-new .router-pick{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.req{color:var(--bad)}

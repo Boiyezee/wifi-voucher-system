@@ -99,7 +99,7 @@ Admin → **Team** (on client sites: Standard plan for cashiers, Pro for reselle
 - **Activity log** records sign-ins, failed sign-ins, vouchers generated, disabled or reset, payments approved or rejected, settings changes, top-ups and reseller purchases, with who did it and when. Visits by you from the Control Panel show as "Platform owner".
 
 ## Connecting it to your router
-Admin → **Router**: pick the brand, fill in its settings, and follow the steps shown on the page (they include your exact addresses, RADIUS secret and walled-garden entry). Every site (Blue Hub and each client) has its own router settings.
+Admin → **Router** → **+ Add router**: give it a name and location, pick the brand, then fill in its connection details (controller address, logins, notes…) and follow the steps shown (they include that router's own sign-in address `/r/<id>/`, the RADIUS secret, its NAS-Identifier and the walled-garden entry). Add as many routers as you like; each can be tested, switched off or removed, and shows its last activity. Every site (Blue Hub and each client) has its own routers.
 
 | Router | How it connects | Works on web-only hosting (Render) |
 |---|---|---|
