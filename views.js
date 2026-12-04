@@ -145,7 +145,7 @@ ${payMethods.length ? `<div class="v-buy">
     <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 7h6M12 17h.01"/></svg>
     BUY WITH MOBILE MONEY
   </a>
-  <p>${payMethods.map(m => m === 'mtn' ? 'MTN MoMo' : 'Orange Money').join(' · ')}</p>
+  <div class="v-paylogos"><span>Pay with</span>${payMethods.map(m => `<img src="/static/pay-${m}.png" width="34" height="34" alt="${m === 'mtn' ? 'MTN MoMo' : 'Orange Money'}" title="${m === 'mtn' ? 'MTN MoMo' : 'Orange Money'}">`).join('')}</div>
   <a class="v-last-order" href="#" hidden>View my last purchase</a>
 </div>
 <script>try{var t=localStorage.getItem('bh_last_order');if(t){var a=document.querySelector('.v-last-order');a.href='/order/'+encodeURIComponent(t);a.hidden=false;}}catch(e){}</script>` : ''}

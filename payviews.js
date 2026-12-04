@@ -3,9 +3,11 @@ const V = require('./views');
 const { esc, money, layout, fmtDate, BRAND, CONTACT_INTL } = V;
 
 const METHODS = {
-  mtn: { name: 'MTN MoMo', short: 'MoMo', ussd: '*156#', color: '#ffcb05', ink: '#1a1a1a' },
-  orange: { name: 'Orange Money', short: 'Orange Money', ussd: '*144#', color: '#ff7900', ink: '#1a1a1a' },
+  mtn: { name: 'MTN MoMo', short: 'MoMo', ussd: '*156#', color: '#ffcb05', ink: '#1a1a1a', logo: '/static/pay-mtn.png' },
+  orange: { name: 'Orange Money', short: 'Orange Money', ussd: '*144#', color: '#ff7900', ink: '#1a1a1a', logo: '/static/pay-orange.png' },
 };
+
+const mmLogo = (m, size, cls = 'mm-logo') => `<img class="${cls}" src="${METHODS[m].logo}" width="${size}" height="${size}" alt="${METHODS[m].name}">`;
 
 // Which methods are switched on and have a receiving number
 function enabledMethods(settings) {
@@ -40,11 +42,11 @@ function buyPage({ plans, settings, error, values = {} }) {
         <input type="radio" name="plan_id" value="${p.id}" ${String(p.id) === selPlan ? 'checked' : ''} required>
         <span class="v-opt-body"><span>${esc(p.name)}</span><b>${money(p.price)}</b></span></label>`).join('')}
     </fieldset>
-    <fieldset class="v-choice">
+    <fieldset class="v-choice v-choice-pay">
       <legend>2. Pay with</legend>
       ${methods.map(m => `<label class="v-opt">
         <input type="radio" name="method" value="${m}" ${m === selMethod ? 'checked' : ''} required>
-        <span class="v-opt-body"><span class="v-mm"><i style="background:${METHODS[m].color}"></i>${METHODS[m].name}</span><small>${METHODS[m].ussd}</small></span></label>`).join('')}
+        <span class="v-opt-body v-pay"><span class="v-pay-l">${mmLogo(m, 44)}<span class="v-pay-t"><b>${METHODS[m].name}</b><small>Dial ${METHODS[m].ussd}</small></span></span><span class="v-check" aria-hidden="true"></span></span></label>`).join('')}
     </fieldset>
     <label class="v-field">
       <span>3. Your mobile money number</span>
@@ -70,7 +72,7 @@ function orderPage({ order, settings, error }) {
   const backLabel = order.status === 'awaiting_payment' ? 'Back to change plan or number' : 'Back to sign in';
   const back = `<a class="v-back" href="${esc(backHref)}" aria-label="${backLabel}" title="${backLabel}"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>`;
   const head = `${back}${logo}<p class="v-ref">Reference <b>${esc(order.ref)}</b></p>`;
-  const summary = `<p class="v-sub"><b>${esc(order.plan_name)}</b> · ${money(order.amount)} · ${m.name}</p>`;
+  const summary = `<div class="v-paywith">${mmLogo(order.method, 40)}<div><b>${esc(order.plan_name)} · ${money(order.amount)}</b><small>Paying with ${m.name}</small></div></div>`;
   const help = `<a class="v-link" href="${waHelp(order)}" target="_blank" rel="noopener">Need help? WhatsApp us</a>`;
   const txnForm = (label) => `
   <form method="post" action="/order/${encodeURIComponent(order.token)}/txn" class="v-buyform">
@@ -126,7 +128,7 @@ function adminPayments({ orders, settings, filter, flash }) {
   const row = (o) => `<tr class="${o.status === 'submitted' ? 'row-pending' : ''}">
     <td><code>${esc(o.ref)}</code><div class="small muted">${fmtDate(o.submitted_at || o.created_at)}</div></td>
     <td>${esc(o.plan_name)}<div class="small"><b>${money(o.amount)}</b></div></td>
-    <td><span class="mm-dot" style="background:${METHODS[o.method]?.color || '#ccc'}"></span>${esc(METHODS[o.method]?.name || o.method)}<div class="small muted">from ${esc(o.payer_phone)}</div></td>
+    <td>${METHODS[o.method] ? mmLogo(o.method, 22, 'mm-logo mm-logo-sm') : ''}${esc(METHODS[o.method]?.name || o.method)}<div class="small muted">from ${esc(o.payer_phone)}</div></td>
     <td>${o.txn_id ? `<code>${esc(o.txn_id)}</code>` : '<span class="muted">—</span>'}</td>
     <td><span class="pay-status ${o.status}">${statusLabel[o.status] || o.status}</span>
       ${o.voucher_code ? `<div class="small">Code <code>${esc(o.voucher_code)}</code></div>` : ''}
@@ -141,7 +143,7 @@ function adminPayments({ orders, settings, filter, flash }) {
     <thead><tr><th>Reference</th><th>Plan</th><th>Paid with</th><th>Transaction ID</th><th>Status</th><th></th></tr></thead>
     <tbody>${rows.map(row).join('') || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
   const methodSettings = (m) => `<fieldset class="pay-set">
-    <legend><span class="mm-dot" style="background:${METHODS[m].color}"></span>${METHODS[m].name}</legend>
+    <legend>${mmLogo(m, 26, 'mm-logo mm-logo-sm')}${METHODS[m].name}</legend>
     <label class="check"><input type="checkbox" name="${m}_enabled" value="1" ${settings[`${m}_enabled`] === '1' ? 'checked' : ''}> Accept ${METHODS[m].name}</label>
     <label>Receiving number<input name="${m}_number" value="${esc(settings[`${m}_number`] || '')}" placeholder="${m === 'mtn' ? 'e.g. 0881234567' : 'e.g. 0771234567'}" maxlength="20"></label>
     <label>Account name (shown to customers)<input name="${m}_name" value="${esc(settings[`${m}_name`] || '')}" placeholder="Name on the account" maxlength="60"></label>

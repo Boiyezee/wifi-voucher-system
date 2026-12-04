@@ -447,3 +447,30 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .ann-type.banner{background:#fef3c7;color:#92400e}.ann-type.flash{background:#020560;color:#ffcc00}
 .btn.ann-end{color:#b91c1c;border-color:#fecaca;min-height:40px}
 .ann-empty{padding:.6rem 0}
+/* ---------- payment provider logos ---------- */
+.mm-logo{display:block;border-radius:22%;flex:none;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.mm-logo-sm{display:inline-block;vertical-align:middle;margin-right:.45rem;border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,.06)}
+/* voucher page: "Pay with" logo strip under the Buy button */
+.v-paylogos{display:inline-flex;align-items:center;gap:.5rem;margin-top:.7rem;padding:.35rem .5rem .35rem .85rem;border-radius:999px;
+  background:rgba(255,255,255,.92);color:#020560;font-size:.78rem;font-weight:700;letter-spacing:.03em;box-shadow:0 4px 14px rgba(2,5,96,.15)}
+.v-paylogos img{width:34px;height:34px;border-radius:9px;display:block}
+.v-buy p{display:none}
+/* buy page: payment method cards */
+.v-choice-pay{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.v-choice-pay legend{grid-column:1 / -1}
+.v-pay{padding:.7rem .8rem;align-items:center}
+.v-pay-l{display:flex;align-items:center;gap:.7rem;min-width:0}
+.v-pay-t{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.v-pay-t b{color:#fff;font-size:.95rem}
+.v-pay-t small{color:#aeb3e0;font-weight:600;font-size:.75rem}
+.v-check{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.35)}
+.v-opt input:checked+.v-opt-body .v-check{border-color:#ffcc00;background:#ffcc00 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23020560' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/14px no-repeat}
+/* order page: who you're paying with */
+.v-paywith{display:flex;align-items:center;gap:.75rem;text-align:left;margin:.2rem auto 1.1rem;padding:.6rem .9rem .6rem .6rem;border-radius:16px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);width:fit-content;max-width:100%}
+.v-paywith b{display:block;color:#fff;font-size:.95rem}
+.v-paywith small{display:block;color:#aeb3e0;font-size:.8rem;font-weight:600}
+/* payment method cards: one per row, like the plan options */
+.v-choice-pay{display:flex;flex-direction:column;gap:.5rem}
+.v-pay-t b{white-space:nowrap}
+.v-pay .mm-logo{width:44px;height:44px}
