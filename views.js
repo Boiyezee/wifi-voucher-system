@@ -85,7 +85,7 @@ function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle
 ${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
 ${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>${isCashier() ? esc(tenant.ctx().user.name) + ' · Cashier' : 'Admin'}</span></a>
 <nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
-  : [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+  : [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${admin && !topbar && (tenant.ctx().user || {}).actor === 'owner' ? `<div class="owner-banner" role="note"><span>👑 You're in <b>${esc(brand.get().name)}</b> as the platform owner.</span><span><a href="/owner/sites">All sites</a> · <a href="/owner">Control Panel</a></span></div>` : ''}
@@ -126,7 +126,7 @@ const badge = s => `<span class="badge ${s}">${s}</span>`;
 const views = {
   isCashier,
   // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
-  actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },
+  actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; if (a === 'router') return 'Router'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },
   esc, money, fmtDuration, fmtDate, fmtRemaining, layout, badge, brand,
   get BRAND() { return brand.get().name; }, get CURRENCY() { return brand.get().currency; }, get CONTACT_LOCAL() { return brand.get().contact_local; },
   get CONTACT_INTL() { return brand.get().contact_intl; }, get THEME() { return brand.get(); }, tenant,

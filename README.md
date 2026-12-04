@@ -99,25 +99,26 @@ Admin → **Team** (on client sites: Standard plan for cashiers, Pro for reselle
 - **Activity log** records sign-ins, failed sign-ins, vouchers generated, disabled or reset, payments approved or rejected, settings changes, top-ups and reseller purchases, with who did it and when. Visits by you from the Control Panel show as "Platform owner".
 
 ## Connecting it to your router
-This app decides **who is allowed online**. Your router (or hotspot controller) is what actually opens or blocks internet access. There are two ways to connect them:
+Admin → **Router**: pick the brand, fill in its settings, and follow the steps shown on the page (they include your exact addresses, RADIUS secret and walled-garden entry). Every site (Blue Hub and each client) has its own router settings.
 
-**A. MikroTik hotspot (simplest)**
-1. Admin → Batches → open `/admin/batches/<id>/mikrotik.rsc` to download the batch as a script. Import it on the router. Each code becomes a hotspot user, with the code as both username and password.
-2. In the hotspot `login.html`, redirect users to this portal and pass `mac`, `ip`, `dst` and `link-login-only`. After the code is accepted, the portal logs the device in to the router automatically.
-3. Add this server to the hotspot **walled garden** so users can reach it before they log in.
+| Router | How it connects | Works on web-only hosting (Render) |
+|---|---|---|
+| MikroTik RouterOS hotspot | Code posted to the router (PAP or CHAP); router checks it with our RADIUS, or codes are pushed as hotspot users via the REST API (RouterOS v7) | users mode: yes · RADIUS mode: needs RADIUS |
+| TP-Link Omada (EAP/gateway, OC200/OC300, software or cloud controller) | External Portal Server; we authorise the client through the controller's hotspot API | Yes |
+| Ubiquiti UniFi (UniFi OS consoles or Network Application) | External Portal Server; `authorize-guest` through the Network API (API key or local admin) | Needs a fixed IP (UniFi only accepts an IP) |
+| Cisco Meraki (click-through splash) | Customer sent to Meraki's grant URL with the voucher's duration | Yes |
+| OpenWrt / openNDS (GL.iNet etc.) | FAS: customer sent to openNDS `authaction` | Yes |
+| CoovaChilli (Teltonika RUT/RUTX, OpenWrt CoovaChilli, DD-WRT) | UAM logon with the (UAM-secret encoded) code; RADIUS | Needs RADIUS |
+| pfSense captive portal | Custom portal page (downloadable) → login posted to `$PORTAL_ACTION$`; RADIUS | Needs RADIUS |
+| Fortinet FortiGate / FortiAP | External portal → post to `fgtauth` with `magic`; RADIUS | Needs RADIUS |
+| HPE Aruba Instant / Instant On / Central | External captive portal → `cgi-bin/login`; RADIUS | Needs RADIUS |
+| Ruckus Unleashed / ZoneDirector / SmartZone | Hotspot (WISPr) → post to the controller `:9997/login`; RADIUS | Needs RADIUS |
+| Cambium cnPilot / XV / cnMaestro | External hotspot → `hotspot_login.cgi` with `ga_Qv`; RADIUS | Needs RADIUS |
+| Any other RADIUS router (Grandstream, Ruijie/Reyee, Zyxel, …) | Customers type the code on the router's own page; RADIUS | Needs RADIUS |
 
-Note: MikroTik's `limit-uptime` counts connected time. This app counts time from first use. The app's portal blocks expired codes, but people who log in directly at the router are governed by the router's limit.
+**RADIUS server:** built in. Set `RADIUS_PORT=1812` (accounting uses 1813) on hosting that allows UDP (a VPS, or a PC at the site) and open those ports. Optional: `RADIUS_PUBLIC_HOST` (the address routers should use), `PUBLIC_IP` (shown for UniFi). Each site has its own shared secret and NAS-Identifier, so one server can serve many clients' routers. Codes are username = password; replies include `Session-Timeout` (time left), and devices are locked to the first MAC that uses a code.
 
-**B. Any controller with an external portal or API (OpenNDS, Omada, UniFi, pfSense, custom)**
-
-Call the API with the `X-API-Key` header:
-```
-POST /api/redeem        {"code":"PT6T-V25V","mac":"AA:BB:..","ip":"10.0.0.5"}
-  → {"ok":true,"remaining_seconds":3599,"expires_at":"...","data_limit_mb":null}
-GET  /api/vouchers/PT6T-V25V
-  → {"ok":true,"status":"active","remaining_seconds":...}
-```
-Grant the device access for `remaining_seconds`.
+**Safety:** codes are only ever posted to private network addresses or the vendor's own login host, never to an address supplied in a link. Controller passwords and API keys are stored encrypted (`ROUTER_KEY`, or `SESSION_SECRET`). If a router or controller refuses, the customer is told and their code stays unused. Admin → Router shows recent router events and has a **Test connection** button for Omada, UniFi and MikroTik.
 
 ## Files
 - `server.js`: routes, authentication and the API
@@ -136,6 +137,8 @@ Grant the device access for `remaining_seconds`.
 - `auth.js`: password hashing
 - `mailer.js` + `emails.js`: sending email (Brevo/Resend) and the sign-up messages
 - `staffviews.js`: Team pages and the reseller portal
+- `routers.js` + `routerviews.js`: router integrations and the Router page
+- `radius.js`: the built-in RADIUS server
 - `ownerviews.js`: Control Panel, sign-up and client Account pages
 
 ## Tests

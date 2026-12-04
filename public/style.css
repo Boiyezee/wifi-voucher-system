@@ -886,3 +886,22 @@ body.voucher .site-foot,body.auth .site-foot{width:max-content;max-width:calc(10
 .bp-prices{width:100%;max-width:270px;background:#fff;border-radius:20px;padding:.75rem .8rem .8rem;color:var(--p)}
 .bp-h{font-size:.68rem;font-weight:800;letter-spacing:.08em;margin:0 0 .45rem .2rem}
 .bp-prices .bp-price{max-width:none;background:#f3f4f9;border-radius:999px;padding:.5rem .85rem;font-size:.8rem}
+
+/* ---------- admin Router page ---------- */
+.router-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:1rem;align-items:start;margin-bottom:1rem}
+@media (max-width:980px){.router-grid{grid-template-columns:1fr}}
+.router-pick{display:grid;grid-template-columns:1fr;gap:.4rem}
+.router-opt{display:flex !important;flex-direction:row !important;align-items:center;gap:.7rem !important;padding:.6rem .8rem;border:1.5px solid var(--line);border-radius:16px;cursor:pointer;color:var(--ink) !important;background:#fff}
+.router-opt input{width:1.05rem;height:1.05rem;accent-color:#020560;flex:none}
+.router-opt span{display:flex;flex-direction:column;min-width:0}.router-opt b{font-size:.9rem}.router-opt small{font-size:.75rem;color:var(--muted)}
+.router-opt.on{border-color:#020560;box-shadow:0 0 0 3px rgba(255,204,0,.4)}
+.card h3{margin-top:.6rem}
+.router-steps{margin:0 0 1rem;padding-left:1.2rem;display:grid;gap:.75rem;line-height:1.55}
+.router-steps code,.router-copy code{background:#f3f4f9;border-radius:8px;padding:.1rem .4rem;font-size:.82rem;word-break:break-all;letter-spacing:0}
+.router-copy{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem;margin:.6rem 0 1rem}
+.router-copy div{background:#f6f7fb;border-radius:14px;padding:.6rem .8rem;display:flex;flex-direction:column;gap:.25rem;min-width:0}
+.router-copy span{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.router-copy code{background:none;padding:0;font-size:.88rem}
+.router-adv summary{cursor:pointer;color:var(--muted);font-size:.85rem}
+.router-adv[open] summary{margin-bottom:.6rem}
+.router-radius-need{border-color:#ffcc00}

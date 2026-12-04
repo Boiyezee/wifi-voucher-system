@@ -277,7 +277,9 @@ const api = {
    * - First use starts the clock and locks the voucher to that device (MAC if known, else IP).
    * - The same device can log in again until it expires.
    */
-  redeem(code, { mac, ip } = {}) {
+  // dryRun: check the code would be accepted for this device, without starting it (used before handing
+  // the customer to a router that will itself ask our RADIUS server, which then starts the clock)
+  redeem(code, { mac, ip, dryRun = false } = {}) {
     // Device identifiers come from the router redirect / request; keep only sane values
     mac = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(String(mac || '')) ? String(mac).toUpperCase().replace(/-/g, ':') : null;
     ip = /^[0-9A-Fa-f:.]{3,45}$/.test(String(ip || '')) ? String(ip) : null;
@@ -286,6 +288,11 @@ const api = {
     if (v.status === 'revoked') return { ok: false, error: 'This voucher has been disabled.' };
     if (v.status === 'expired') return { ok: false, error: 'This voucher has expired.' };
 
+    if (dryRun) {
+      if (v.status === 'active' && (v.device_mac || v.device_ip) && !(v.device_mac ? (mac && mac === v.device_mac.toUpperCase()) : (ip && ip === v.device_ip)))
+        return { ok: false, error: 'This voucher is already in use on another device.' };
+      return { ok: true, firstUse: v.status === 'unused', voucher: v, dryRun: true };
+    }
     if (v.status === 'unused') {
       const start = new Date();
       const expires = new Date(start.getTime() + v.duration_minutes * 60000);
