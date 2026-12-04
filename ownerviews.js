@@ -194,34 +194,47 @@ function featureList(p) {
 function signup({ plans, settings, values = {}, error, host }) {
   const v = k => esc(values[k] || '');
   const sel = values.plan || (plans[1] || plans[0]).id;
+  const trial = Number(settings.trial_days);
+  const perks = [['🎟️', 'Printed vouchers & QR codes', 'Generate, print and sell WiFi time in minutes.'],
+    ['📱', 'Mobile money', 'Customers pay with MTN MoMo or Orange Money.'],
+    ['🎨', 'Your name, colours & logo', 'Your customers see your business, not ours.'],
+    ['👥', 'Cashiers & resellers', 'Let staff and shops sell for you.']];
   return layout('Get your WiFi voucher site', `
-<div class="auth-card su-card">
-  <h1>Get your own WiFi voucher site</h1>
-  <p class="auth-sub">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${Number(settings.trial_days) ? ` First ${Number(settings.trial_days)} days free.` : ''}</p>
-  ${error ? `<div class="auth-error" role="alert">${esc(error)}</div>` : ''}
-  <form method="post" action="/signup" class="su-form" novalidate>
-    <label for="su-biz">Business name</label>
-    <input id="su-biz" name="business" value="${v('business')}" maxlength="40" required placeholder="e.g. GreenWave WiFi">
-    <label for="su-slug">Your site address</label>
-    <div class="su-addr"><span>${esc(host)}/</span><input id="su-slug" name="slug" value="${v('slug')}" maxlength="30" required placeholder="greenwave" autocapitalize="none" spellcheck="false" pattern="[a-z0-9-]{3,30}"></div>
-    <p class="su-hint">Lowercase letters, numbers and dashes. Your customers will open this address.</p>
-    <label for="su-name">Your name</label>
-    <input id="su-name" name="contact_name" value="${v('contact_name')}" maxlength="60" required autocomplete="name">
-    <div class="su-two">
-      <div><label for="su-phone">Mobile number</label><input id="su-phone" name="phone" value="${v('phone')}" inputmode="tel" required placeholder="0881234567" autocomplete="tel"></div>
-      <div><label for="su-email">Email (optional)</label><input id="su-email" type="email" name="email" value="${v('email')}" maxlength="100" autocomplete="email"></div>
-    </div>
-    <fieldset class="su-plans"><legend>Choose a plan</legend>
-      ${plans.map(p => `<label class="su-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p.id === sel ? ' checked' : ''}>
-        <span class="su-plan-box"><b>${esc(p.name)}</b><span class="su-price">${cash(settings.currency, p.price)}<small>/month</small></span>${featureList(p)}</span></label>`).join('')}
-    </fieldset>
-    <div class="su-two">
-      <div><label for="su-pw">Admin password</label><input id="su-pw" type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="8+ characters"></div>
-      <div><label for="su-pw2">Repeat password</label><input id="su-pw2" type="password" name="password2" minlength="8" required autocomplete="new-password"></div>
-    </div>
-    <button class="auth-btn">Create my site</button>
-  </form>
-  <p class="auth-note">We check every new site before it goes live. You pay after approval.</p>
+<div class="su-wrap">
+  <aside class="su-intro">
+    <p class="su-kicker">${esc(V.BRAND)} for businesses</p>
+    <h1>Get your own WiFi voucher site</h1>
+    <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''}</p>
+    <ul class="su-perks">${perks.map(([i, t, d]) => `<li><span class="su-ico" aria-hidden="true">${i}</span><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>
+    <ol class="su-steps"><li><b>Sign up</b><span>Takes 2 minutes</span></li><li><b>We approve</b><span>Usually the same day</span></li><li><b>Start selling</b><span>Set prices, print vouchers</span></li></ol>
+  </aside>
+  <div class="auth-card su-card">
+    <h2 class="su-form-title">Create your site</h2>
+    ${error ? `<div class="auth-error" role="alert">${esc(error)}</div>` : ''}
+    <form method="post" action="/signup" class="su-form" novalidate>
+      <label for="su-biz">Business name</label>
+      <input id="su-biz" name="business" value="${v('business')}" maxlength="40" required placeholder="e.g. GreenWave WiFi">
+      <label for="su-slug">Your site address</label>
+      <div class="su-addr"><span>${esc(host)}/</span><input id="su-slug" name="slug" value="${v('slug')}" maxlength="30" required placeholder="greenwave" autocapitalize="none" spellcheck="false" pattern="[a-z0-9-]{3,30}"></div>
+      <p class="su-hint">Lowercase letters, numbers and dashes. Your customers will open this address.</p>
+      <div class="su-two">
+        <div><label for="su-name">Your name</label><input id="su-name" name="contact_name" value="${v('contact_name')}" maxlength="60" required autocomplete="name"></div>
+        <div><label for="su-phone">Mobile number</label><input id="su-phone" name="phone" value="${v('phone')}" inputmode="tel" required placeholder="0881234567" autocomplete="tel"></div>
+      </div>
+      <label for="su-email">Email (optional, for updates about your site)</label>
+      <input id="su-email" type="email" name="email" value="${v('email')}" maxlength="100" autocomplete="email" placeholder="you@example.com">
+      <fieldset class="su-plans"><legend>Choose a plan</legend>
+        ${plans.map(p => `<label class="su-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p.id === sel ? ' checked' : ''}>
+          <span class="su-plan-box"><span class="su-plan-head"><span class="su-radio" aria-hidden="true"></span><b>${esc(p.name)}</b><span class="su-price">${cash(settings.currency, p.price)}<small>/month</small></span></span>${featureList(p)}</span></label>`).join('')}
+      </fieldset>
+      <div class="su-two">
+        <div><label for="su-pw">Admin password</label><input id="su-pw" type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="8+ characters"></div>
+        <div><label for="su-pw2">Repeat password</label><input id="su-pw2" type="password" name="password2" minlength="8" required autocomplete="new-password"></div>
+      </div>
+      <button class="auth-btn">Create my site</button>
+    </form>
+    <p class="auth-note">We check every new site before it goes live. You pay after approval.</p>
+  </div>
 </div>
 <script>
 (function(){ var biz = document.getElementById('su-biz'), slug = document.getElementById('su-slug'), touched = !!slug.value;
