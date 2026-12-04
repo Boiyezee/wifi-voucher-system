@@ -353,3 +353,22 @@ body.admin{background:
 }
 @media (max-width:360px){ .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} }
 @media (max-width:330px){ .tiles{grid-template-columns:1fr} }
+/* ---------- iPhone / iPad (Safari) ---------- */
+/* Safari zooms the page when you tap a field with text under 16px: keep fields at 16px on touch screens */
+@media (hover:none) and (pointer:coarse){
+  input,select,textarea{font-size:16px!important}
+  .v-input{font-size:1.25rem!important}
+}
+/* Safari's moving address bar: use the dynamic screen height where supported */
+@supports (height:100dvh){
+  body.portal,body.voucher,body.auth{min-height:100dvh}
+  body.voucher .center,body.auth .center{min-height:100dvh}
+}
+/* iOS/iPadOS don't support fixed backgrounds (iPad stretches the photo): scroll it instead */
+@supports (-webkit-touch-callout:none){
+  body.voucher,body.auth{background-attachment:scroll}
+}
+/* Remove the grey flash when tapping links/buttons on iPhone */
+a,button,label,input,select{-webkit-tap-highlight-color:rgba(0,0,0,0)}
+/* Don't let iOS enlarge text by itself when the phone is turned sideways */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}

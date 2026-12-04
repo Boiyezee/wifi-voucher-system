@@ -27,6 +27,9 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <meta name="theme-color" content="#020560">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
@@ -132,7 +135,8 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (standalone) return;
   var box = document.querySelector('.v-install'), btn = box.querySelector('button'), help = box.querySelector('.v-install-help'), deferred;
-  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  // iPhone/iPod, and iPads (which report themselves as a Mac but have a touch screen)
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; box.hidden = false; });
   window.addEventListener('appinstalled', function(){ box.hidden = true; });
   if (ios) box.hidden = false;
