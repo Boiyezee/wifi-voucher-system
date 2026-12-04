@@ -5,7 +5,11 @@ const { esc, layout } = V;
 const PRESETS = [
   ['Blue Hub', '#020560', '#ffcc00'], ['Forest', '#0b4d2c', '#f5c542'], ['Royal', '#3b0a63', '#ffb703'],
   ['Crimson', '#7a0c1e', '#ffd166'], ['Ocean', '#064e5a', '#ffd60a'], ['Charcoal', '#1f2937', '#22d3ee'],
-];
+  ['Lime', '#1e293b', '#a3e635'], ['Midnight', '#0f172a', '#38bdf8'], ['Emerald', '#065f46', '#fde047'], ['Sunset', '#7c2d12', '#fdba74'],
+  ['Plum', '#581c87', '#f0abfc'], ['Ruby', '#9f1239', '#fecdd3'], ['Teal', '#134e4a', '#5eead4'], ['Cocoa', '#3e2723', '#ffb74d'],
+  ['Coral', '#1e3a8a', '#fca5a5'], ['Olive', '#3f6212', '#fef08a'], ['Indigo', '#312e81', '#fbbf24'], ['Wine', '#4c0519', '#f9a8d4'],
+  ['Deep Sea', '#0c4a6e', '#fde68a'], ['Onyx', '#111111', '#fbbf24'], ['Mint', '#14532d', '#86efac'], ['Lone Star', '#002868', '#ffd700'],
+];   // every pair passes the readability check (white on main ≥ 4.5, main on accent ≥ 4.5)
 
 function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canColours = true, canLogo = true }) {
   const lock = what => `<p class="brand-lock">🔒 ${what} isn't included in your plan. See <a href="/admin/account">Account</a> to upgrade.</p>`;
@@ -101,6 +105,7 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
     if (ratio('#ffffff', p) < 4.5) w.push('White text on the main colour is hard to read. Pick a darker main colour.');
     if (ratio(p, a) < 4.5) w.push('Button text (main colour) on the accent colour is hard to read. Pick a lighter accent, or a darker main colour.');
     warn.innerHTML = ''; w.forEach(function(t){ var el = document.createElement('p'); el.textContent = '\\u26A0 ' + t; warn.appendChild(el); });
+    f.querySelectorAll('.brand-preset').forEach(function(b){ var on = b.dataset.p === p.toLowerCase() && b.dataset.a === a.toLowerCase(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   }
   f.querySelectorAll('input[type=color]').forEach(function(c){ c.addEventListener('input', function(){ f.querySelector('.brand-hex[data-for=' + c.name + ']').value = c.value; update(); }); });
   f.querySelectorAll('.brand-hex').forEach(function(h){ h.addEventListener('input', function(){ var v = h.value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { f.querySelector('input[name=' + h.dataset.for + ']').value = v.toLowerCase(); update(); } }); });

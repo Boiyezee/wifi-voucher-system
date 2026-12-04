@@ -866,3 +866,10 @@ body.voucher main.center,body.auth main.center{min-height:0 !important;flex:1 0 
 body.admin main.wrap{flex:1 0 auto;width:100%}
 body.voucher .site-foot,body.auth .site-foot{margin-top:0;padding-top:0}
 body.voucher .site-foot,body.auth .site-foot{width:max-content;max-width:calc(100% - 2rem);margin:0 auto 1rem;padding:.35rem .95rem;border-radius:999px;background:rgba(2,5,96,.5);text-shadow:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+
+/* Branding: colour presets in a tidy grid, chosen one outlined */
+.brand-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:.45rem}
+.brand-preset{justify-content:flex-start;min-width:0;border:1.5px solid var(--line);transition:border-color .15s,box-shadow .15s}
+.brand-preset small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-preset:hover{border-color:#020560}
+.brand-preset.on{border-color:#020560;box-shadow:0 0 0 3px rgba(255,204,0,.45)}
