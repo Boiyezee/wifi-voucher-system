@@ -1,6 +1,6 @@
 // Mobile money purchase pages (customer) and the admin Payments page.
 const V = require('./views');
-const { esc, money, layout, fmtDate, BRAND, CONTACT_INTL } = V;
+const { esc, money, layout, fmtDate } = V;   // brand name/contact are read live from V (they can change)
 
 const METHODS = {
   mtn: { name: 'MTN MoMo', short: 'MoMo', ussd: '*156#', color: '#ffcb05', ink: '#1a1a1a', logo: '/static/pay-mtn.png' },
@@ -14,15 +14,15 @@ function enabledMethods(settings) {
   return Object.keys(METHODS).filter(m => settings[`${m}_enabled`] === '1' && (settings[`${m}_number`] || '').trim());
 }
 
-const waHelp = (o) => `https://wa.me/${esc(CONTACT_INTL)}?text=${encodeURIComponent(
-  `Hello ${BRAND}, I paid for a WiFi voucher. Reference ${o.ref}${o.txn_id ? ', transaction ID ' + o.txn_id : ''}.`)}`;
+const waHelp = (o) => `https://wa.me/${esc(V.CONTACT_INTL)}?text=${encodeURIComponent(
+  `Hello ${V.BRAND}, I paid for a WiFi voucher. Reference ${o.ref}${o.txn_id ? ', transaction ID ' + o.txn_id : ''}.`)}`;
 
-const logo = `<img class="v-logo v-logo-sm" src="/static/logo.png" alt="${esc(BRAND)} logo">`;
+const logo = () => `<img class="v-logo v-logo-sm" src="${V.brand.url('logo.png')}" alt="${esc(V.BRAND)} logo">`;
 
 function buyPage({ plans, settings, error, values = {} }) {
   const methods = enabledMethods(settings);
   if (!methods.length) {
-    return layout('Buy a voucher', `<div class="v-card">${logo}<h1 class="v-title">BUY A VOUCHER</h1>
+    return layout('Buy a voucher', `<div class="v-card">${logo()}<h1 class="v-title">BUY A VOUCHER</h1>
       <p class="v-sub">Mobile money payments aren't available right now. Please buy a voucher from our attendant.</p>
       <a class="v-btn" href="/">BACK</a></div>`, { bodyClass: 'voucher' });
   }
@@ -31,7 +31,7 @@ function buyPage({ plans, settings, error, values = {} }) {
   return layout('Buy a voucher', `
 <div class="v-card v-card-wide">
   <a class="v-back" href="/" aria-label="Back to sign in" title="Back to sign in"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
-  ${logo}
+  ${logo()}
   <h1 class="v-title">BUY A VOUCHER</h1>
   <p class="v-sub">Pay with mobile money and get your code on this screen.</p>
   ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
@@ -71,7 +71,7 @@ function orderPage({ order, settings, error }) {
     : '/';
   const backLabel = order.status === 'awaiting_payment' ? 'Back to change plan or number' : 'Back to sign in';
   const back = `<a class="v-back" href="${esc(backHref)}" aria-label="${backLabel}" title="${backLabel}"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>`;
-  const head = `${back}${logo}<p class="v-ref">Reference <b>${esc(order.ref)}</b></p>`;
+  const head = `${back}${logo()}<p class="v-ref">Reference <b>${esc(order.ref)}</b></p>`;
   const summary = `<div class="v-paywith">${mmLogo(order.method, 40)}<div><b>${esc(order.plan_name)} · ${money(order.amount)}</b><small>Paying with ${m.name}</small></div></div>`;
   const help = `<a class="v-link" href="${waHelp(order)}" target="_blank" rel="noopener">Need help? WhatsApp us</a>`;
   const txnForm = (label) => `

@@ -35,6 +35,8 @@ ADMIN_PASSWORD=yourpassword node server.js
 | `PUBLIC_URL` | (auto) | Address the QR code opens, e.g. `https://wifi.bluehub.com`. Defaults to the address the page was loaded from |
 | `CONTACT_PHONE` | `0880220132` | Phone number shown on the voucher page |
 | `CONTACT_PHONE_INTL` | `231880220132` | Same number in international digits (no +), used for the WhatsApp and Call buttons |
+| `THEME_PRIMARY` | `#020560` | Main colour (cards, headers, button text) |
+| `THEME_ACCENT` | `#ffcc00` | Accent colour (buttons, highlights) |
 | `ROUTER_LOGIN_HOSTS` | (none) | Extra router addresses the portal may hand the code to (private/local addresses like 10.x and 192.168.x are always allowed). Protects codes from being sent to outside sites |
 | `API_KEY` | (off) | Turns on the router API |
 | `DB_PATH` | `./data/vouchers.db` | Location of the SQLite file |
@@ -45,6 +47,24 @@ ADMIN_PASSWORD=yourpassword node server.js
 2. In Render, choose New → Web Service. Set the build command to `true` and the start command to `npm start`.
 3. Set `ADMIN_PASSWORD`, `SESSION_SECRET` and `NODE_ENV=production`.
 4. **Persistent data:** Render's free instances wipe local files on every deploy or restart. To keep vouchers, add a Render Disk (paid) mounted at `/var/data` and set `DB_PATH=/var/data/vouchers.db`. You can also run it on a small VPS or on a PC at the hotspot site.
+
+## Setting up a copy for a new client
+Every copy runs the same code; a client's name, colours, logo and photo are settings, so no code edits are needed.
+
+1. **Copy the code.** Create a new private GitHub repo for the client (or deploy straight from yours) and push this folder to it.
+2. **Pick a host.** Anything that runs Node.js 22.5 or newer works: Render, Railway, Fly.io, a VPS, or a PC at the hotspot. Start command `node server.js` (or `npm start`), no build step, no dependencies.
+3. **Give it storage that survives restarts.** Mount a persistent disk and set `DB_PATH` to a file on it (e.g. `/var/data/vouchers.db`). Vouchers, payments **and branding uploads** all live in that one file; back it up.
+4. **Set the environment variables:**
+   - Required: `ADMIN_PASSWORD`, `SESSION_SECRET` (any long random text), `NODE_ENV=production`.
+   - Branding defaults: `BRAND_NAME`, `CURRENCY`, `CONTACT_PHONE`, `CONTACT_PHONE_INTL`, `THEME_PRIMARY`, `THEME_ACCENT`.
+   - Optional: `PUBLIC_URL` (their domain, for the QR code), `PORTAL_URL`, `ROUTER_LOGIN_HOSTS`, `API_KEY`.
+5. **Finish in the admin.** Sign in at `/admin`, then:
+   - **Branding:** upload the client's logo (square PNG, 512×512 or bigger) and background photo, and fine-tune name/colours with live preview. App icons, the iPhone icon and the QR logo are made from the logo automatically. Anything saved here overrides the env defaults; "Reset to defaults" goes back to them.
+   - **Plans:** set their prices and durations.
+   - **Payments:** set their MTN MoMo / Orange Money receiving numbers and names.
+6. **Check it:** open the portal on a phone, buy a test voucher, and approve it in Payments.
+
+Tip: if the host has no persistent disk (e.g. Render free plan), put the branding in the env variables so it survives restarts; logo/photo uploads need a disk.
 
 ## Connecting it to your router
 This app decides **who is allowed online**. Your router (or hotspot controller) is what actually opens or blocks internet access. There are two ways to connect them:
@@ -77,6 +97,8 @@ Grant the device access for `remaining_seconds`.
 - `loading.js`: the loading screen
 - `annviews.js`: the admin Announce page
 - `payviews.js`: mobile money purchase pages and the admin Payments page
+- `brand.js`: branding settings, uploaded logo/photo, themed stylesheet
+- `brandviews.js`: the admin Branding page
 
 ## Tests
 Run `./tests/run.sh`. It starts a temporary server with an empty database and runs the end-to-end checks (vouchers, device lock, admin, mobile money, security). Nothing touches your real data.

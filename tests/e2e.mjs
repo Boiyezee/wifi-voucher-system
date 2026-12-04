@@ -163,5 +163,38 @@ anns = JSON.parse((await req('/announcements.json')).text); ok('ended announceme
 db.prepare("UPDATE announcements SET expires_at = '2000-01-01T00:00:00.000Z' WHERE level = 'flash'").run();
 ok('expired announcement removed', JSON.parse((await req('/announcements.json')).text).length === 0);
 
+// ---------- branding ----------
+ok('branding page needs login', (await req('/admin/branding', { j: jar() })).loc === '/admin/login');
+ok('branding POST needs login', (await req('/admin/branding', { method: 'POST', body: { name: 'X' }, j: jar() })).loc === '/admin/login');
+ok('logo upload needs login', (await req('/admin/branding/logo', { method: 'POST', json: {}, j: jar() })).loc === '/admin/login');
+ok('admin branding page 200', (await req('/admin/branding', { j: adm })).status === 200);
+const css0 = (await req('/static/style.css')).text;
+ok('default css keeps Blue Hub colours', css0.includes('#020560') && css0.includes('#ffcc00'));
+r = await req('/admin/branding', { method: 'POST', body: { name: '', currency: 'USD', contact_local: '0770001122', contact_intl: '231770001122', primary: '#0b4d2c', accent: '#f5c542' }, j: adm });
+ok('empty name refused', decodeURIComponent(r.h.get('set-cookie') || '').toLowerCase().includes('name'));
+r = await req('/admin/branding', { method: 'POST', body: { name: 'GreenWave', currency: 'USD', contact_local: '0770001122', contact_intl: '231770001122', primary: 'red', accent: '#f5c542' }, j: adm });
+ok('bad colour refused', !(await req('/')).text.includes('GreenWave'));
+await req('/admin/branding', { method: 'POST', body: { name: 'GreenWave', currency: 'USD', contact_local: '0770001122', contact_intl: '231770001122', primary: '#0b4d2c', accent: '#f5c542' }, j: adm });
+r = await req('/'); ok('rebrand: portal shows new name, currency, contact', r.text.includes('GreenWave') && r.text.includes('USD 1') && r.text.includes('wa.me/231770001122') && !r.text.includes('Blue Hub'));
+const css1 = (await req('/static/style.css')).text;
+ok('rebrand: css recoloured', css1.includes('#0b4d2c') && !css1.includes('#020560'));
+man = JSON.parse((await req('/manifest.webmanifest')).text); ok('rebrand: manifest uses new name + colour', man.name.includes('GreenWave') && man.theme_color === '#0b4d2c');
+ok('rebrand: loading page recoloured', (await req('/loading')).text.includes('#0b4d2c'));
+ok('rebrand: QR recoloured', (await req('/qr.svg')).text.includes('#0b4d2c'));
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+r = await req('/admin/branding/logo', { method: 'POST', json: { images: { 'logo.png': png } }, j: adm }); ok('incomplete logo set refused', r.status === 400);
+const set = {}; for (const n of ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'qr-logo.png']) set[n] = png;
+r = await req('/admin/branding/logo', { method: 'POST', json: { images: { ...set, 'logo.png': 'data:image/png;base64,PHN2Zz48L3N2Zz4=' } }, j: adm }); ok('fake PNG refused', r.status === 400);
+r = await req('/admin/branding/logo', { method: 'POST', json: { images: set }, j: adm }); ok('logo set upload ok', r.status === 200);
+r = await req('/'); const logoUrl = (r.text.match(/\/brand\/logo\.png\?v=[\w]+/) || [])[0];
+ok('portal uses versioned uploaded logo', !!logoUrl && logoUrl !== '/brand/logo.png?v=0');
+r = await req(logoUrl); ok('uploaded logo served + long cache', r.status === 200 && r.type === 'image/png' && (r.h.get('cache-control') || '').includes('immutable'));
+r = await req('/admin/branding/background', { method: 'POST', json: { image: 'data:text/html;base64,PGI+' }, j: adm }); ok('non-image background refused', r.status === 400);
+ok('unknown brand file 404', (await req('/brand/server.js')).status === 404);
+await req('/admin/branding/reset-images', { method: 'POST', body: { which: 'logo' }, j: adm });
+await req('/admin/branding/reset', { method: 'POST', j: adm });
+r = await req('/'); ok('reset: Blue Hub back', r.text.includes('Blue Hub') && r.text.includes('LRD') && r.text.includes('wa.me/231880220132'));
+const css2 = (await req('/static/style.css')).text; const nov = c => c.replace(/\?v=\w+/g, ''); ok('reset: css identical to default (apart from cache version)', nov(css2) === nov(css0));
+
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);

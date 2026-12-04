@@ -1,11 +1,13 @@
 // HTML templates (server-rendered, no framework)
-const BRAND = process.env.BRAND_NAME || 'Blue Hub';
-const CURRENCY = process.env.CURRENCY || 'LRD';
-// Contact number: local format for display, international digits (no +) for links
-const CONTACT_LOCAL = process.env.CONTACT_PHONE || '0880220132';
-const CONTACT_INTL = process.env.CONTACT_PHONE_INTL || '231880220132';
+// Branding (name, currency, contact, colours, images) lives in brand.js and can change at runtime
+// from the admin Branding page; these module variables always hold the current values.
+const brand = require('./brand');
+let BRAND, CURRENCY, CONTACT_LOCAL, CONTACT_INTL, THEME;
+function syncBrand(b) { BRAND = b.name; CURRENCY = b.currency; CONTACT_LOCAL = b.contact_local; CONTACT_INTL = b.contact_intl; THEME = b; }
+syncBrand(brand.get()); brand.onChange(syncBrand);
 
-const CSS_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
+const CSS_BASE_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
+const cssV = () => CSS_BASE_V + THEME.version;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${CURRENCY} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
@@ -70,20 +72,20 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(BRAND)}</title>
-<link rel="icon" href="/static/logo.png">
+<link rel="icon" href="${brand.url('logo.png')}">
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#020560">
-<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="${THEME.primary}">
+<link rel="apple-touch-icon" href="${brand.url('apple-touch-icon.png')}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
-<link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
+<link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
-${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="/static/logo.png" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
-<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
+<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/branding', 'Branding']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>` : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
@@ -119,7 +121,9 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  esc, money, fmtDuration, fmtDate, fmtRemaining, BRAND, CURRENCY, CONTACT_LOCAL, CONTACT_INTL, layout, badge,
+  esc, money, fmtDuration, fmtDate, fmtRemaining, layout, badge, brand,
+  get BRAND() { return BRAND; }, get CURRENCY() { return CURRENCY; }, get CONTACT_LOCAL() { return CONTACT_LOCAL; },
+  get CONTACT_INTL() { return CONTACT_INTL; }, get THEME() { return THEME; },
   pendingCount: () => 0,          // replaced by server.js with the live count of payments waiting for review
 
   portal({ error, plans, params, publicUrl, payMethods = [] }) {
@@ -127,7 +131,7 @@ const views = {
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
 <div class="v-card">
-  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
   <h1 class="v-title">SIGN IN</h1>
   <p class="v-sub">Enter your ${esc(BRAND)} voucher code</p>
   ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
@@ -170,7 +174,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   appBox(publicUrl) {
     return `<div class="v-app">
   <div class="v-qr">
-    <img src="/qr.svg?v=logo1" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
+    <img src="/qr.svg?v=${THEME.version}" width="150" height="150" alt="QR code that opens ${esc(publicUrl)}">
     <p>Scan to open this page on another phone</p>
     <a href="/qr.svg?download=1" download="${esc(BRAND.toLowerCase().replace(/\s+/g, '-'))}-qr.svg">Download QR code</a>
   </div>
@@ -182,7 +186,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   <div class="ios-backdrop" data-close></div>
   <div class="ios-panel" role="dialog" aria-modal="true" aria-labelledby="ios-title">
     <button type="button" class="ios-close" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <img src="/static/logo.png" alt="" class="ios-logo">
+    <img src="${brand.url('logo.png')}" alt="" class="ios-logo">
     <h2 id="ios-title">Install ${esc(BRAND)}</h2>
     <div class="ios-mode ios-mode-steps">
       <p class="ios-lead">Add ${esc(BRAND)} to your home screen in 3 taps:</p>
@@ -204,7 +208,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
       <button type="button" class="v-btn ios-copy">COPY LINK</button>
     </div>
   </div>
-  <div class="ios-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#ffcc00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+  <div class="ios-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="${THEME.accent}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
 </div>
 <script>
 (function(){
@@ -258,7 +262,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   },
 
   offline() {
-    return layout('Offline', `<div class="v-card"><img class="v-logo" src="/static/logo.png" alt="">
+    return layout('Offline', `<div class="v-card"><img class="v-logo" src="${brand.url('logo.png')}" alt="">
 <h1 class="v-title">NO CONNECTION</h1><p class="v-sub">Connect to the ${esc(BRAND)} WiFi network, then try again.</p>
 <button class="v-btn" onclick="location.reload()">RETRY</button></div>`, { bodyClass: 'voucher' });
   },
@@ -266,7 +270,7 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   connected({ voucher, firstUse, dst, routerLogin }) {
     return layout('Connected', `
 <div class="v-card">
-  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
   <h1 class="v-title">YOU'RE ONLINE</h1>
   <p class="v-sub">${firstUse ? 'Your voucher is now active on this device.' : 'Welcome back.'}</p>
   <div class="v-timer" data-remaining="${voucher.remaining_seconds}">${fmtRemaining(voucher.remaining_seconds)}</div>
@@ -286,7 +290,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     const label = { unused: 'NOT USED YET', active: 'ACTIVE', expired: 'EXPIRED', revoked: 'DISABLED' };
     return layout('Check time', `
 <div class="v-card">
-  <img class="v-logo" src="/static/logo.png" alt="${esc(BRAND)} logo">
+  <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(BRAND)} logo">
   <h1 class="v-title">CHECK TIME</h1>
   ${error ? `<div class="v-error">${esc(error)}</div>` : ''}
   ${voucher ? `<div class="v-status">
@@ -413,7 +417,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 
   print({ batch, rows, portalUrl }) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Batch #${batch.id} vouchers</title>
-<link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head><body class="print">
+<link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head><body class="print">
 <div class="no-print printbar"><b>Batch #${batch.id}</b> · ${rows.length} × ${esc(batch.plan_name)} <button class="btn primary" onclick="print()">Print</button></div>
 <div class="sheet">${rows.map(v => `<div class="ticket">
   <div class="t-brand">${esc(BRAND)}</div>

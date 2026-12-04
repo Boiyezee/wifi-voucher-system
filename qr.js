@@ -10,9 +10,11 @@ const LOGO = (() => {
   catch { return null; }
 })();
 
-function qrSvg(text, { dark = '#020560', light = '#ffffff', margin = 4, logo = true } = {}) {
+// logoData: PNG bytes for the centre logo (defaults to the built-in one)
+function qrSvg(text, { dark = '#020560', light = '#ffffff', margin = 4, logo = true, logoData } = {}) {
+  const LOGO_URI = logoData ? 'data:image/png;base64,' + Buffer.from(logoData).toString('base64') : LOGO;
   // Level H tolerates ~30% damage, so the centre logo doesn't stop it scanning
-  const qr = new QRCode(-1, logo && LOGO ? ECL.H : ECL.M);
+  const qr = new QRCode(-1, logo && LOGO_URI ? ECL.H : ECL.M);
   qr.addData(text);
   qr.make();
   const n = qr.getModuleCount(), size = n + margin * 2;
@@ -20,11 +22,11 @@ function qrSvg(text, { dark = '#020560', light = '#ffffff', margin = 4, logo = t
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
     if (qr.isDark(r, c)) d += `M${c + margin} ${r + margin}h1v1h-1z`;
   let center = '';
-  if (logo && LOGO) {
+  if (logo && LOGO_URI) {
     const box = n * 0.22, x = (size - box) / 2;          // logo covers ~22% of the width (~5% of the area)
     const pad = 0.8;                                       // white ring around the logo
     center = `<circle cx="${size / 2}" cy="${size / 2}" r="${box / 2 + pad}" fill="${light}"/>` +
-      `<image href="${LOGO}" x="${x}" y="${x}" width="${box}" height="${box}"/>`;
+      `<image href="${LOGO_URI}" x="${x}" y="${x}" width="${box}" height="${box}"/>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">` +
     `<rect width="${size}" height="${size}" fill="${light}"/><path fill="${dark}" d="${d}"/>${center}</svg>`;

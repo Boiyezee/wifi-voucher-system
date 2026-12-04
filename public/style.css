@@ -474,3 +474,39 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .v-choice-pay{display:flex;flex-direction:column;gap:.5rem}
 .v-pay-t b{white-space:nowrap}
 .v-pay .mm-logo{width:44px;height:44px}
+/* ---------- admin Branding page ---------- */
+.brand-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.2rem;align-items:start}
+@media (max-width:900px){.brand-grid{grid-template-columns:1fr}}
+.brand-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+@media (max-width:520px){.brand-row{grid-template-columns:1fr}}
+.brand-colours{border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem 1rem;margin:0;display:flex;flex-direction:column;gap:.8rem}
+.brand-colours legend{font-weight:700;padding:0 .3rem;color:var(--ink)}
+.brand-presets{display:flex;flex-wrap:wrap;gap:.5rem}
+.brand-preset{display:flex;align-items:center;gap:0;padding:.3rem .55rem .3rem .3rem;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;min-height:40px}
+.brand-preset span{width:22px;height:22px;border-radius:50%;box-shadow:0 0 0 2px #fff}
+.brand-preset span+span{margin-left:-6px}
+.brand-preset small{margin-left:.45rem;font-weight:600;color:var(--ink)}
+.brand-preset:hover{border-color:var(--brand)}
+.brand-pick{display:flex;gap:.5rem;align-items:center}
+.brand-pick input[type=color]{width:48px;height:44px;padding:2px;border-radius:10px;flex:none;cursor:pointer}
+.brand-hex{font-family:ui-monospace,Menlo,monospace;text-transform:lowercase}
+.brand-warn p{margin:0;padding:.55rem .75rem;border-radius:10px;background:#fef3c7;color:#92400e;font-size:.85rem}
+.brand-warn p+p{margin-top:.4rem}
+.brand-actions{display:flex;gap:.6rem}
+.brand-reset{margin-top:.8rem;color:var(--muted)}
+.brand-preview{border-radius:16px;padding:1.2rem;background:linear-gradient(160deg,#7aa7d6,#3e6fa8);display:flex;flex-direction:column;gap:.8rem;align-items:center}
+.bp-card{width:100%;max-width:260px;background:var(--p);color:#fff;border-radius:24px;padding:1.3rem 1rem 1.2rem;text-align:center;box-shadow:0 6px 0 var(--a),0 16px 30px rgba(0,0,0,.25)}
+.bp-logo{width:56px;height:56px;object-fit:contain;display:block;margin:0 auto .5rem}
+.bp-title{font-weight:800;letter-spacing:.05em}
+.bp-sub{font-size:.72rem;opacity:.8;margin:.2rem 0 .7rem}
+.bp-input{border-bottom:1px solid rgba(255,255,255,.8);font-size:.85rem;opacity:.6;padding:.3rem 0;margin-bottom:.8rem}
+.bp-btn{display:inline-block;background:var(--a);color:var(--p);border-radius:999px;padding:.45rem 1.6rem;font-size:.8rem;letter-spacing:.08em}
+.bp-price{width:100%;max-width:260px;display:flex;justify-content:space-between;background:#fff;color:var(--p);border-radius:14px;padding:.6rem .9rem;font-size:.85rem}
+.brand-media{display:flex;gap:1rem;align-items:flex-start}
+@media (max-width:520px){.brand-media{flex-direction:column}}
+.brand-logo-now{width:96px;height:96px;object-fit:contain;border-radius:16px;background:repeating-conic-gradient(#eef0f6 0% 25%,#fff 0% 50%) 50%/16px 16px;flex:none}
+.brand-bg-now{width:150px;height:96px;object-fit:cover;border-radius:12px;flex:none}
+.brand-media input[type=file]{padding:.5rem;margin:.4rem 0 .6rem}
+.brand-upload-row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.brand-upload-row form{margin:0}
+.brand-msg{min-height:1.2em;margin:.5rem 0 0}

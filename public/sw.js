@@ -5,8 +5,8 @@
 //    response isn't from our app), the cached /loading page is shown. It waits for
 //    the server to wake, then reloads the page the person asked for.
 // Pages are never served from cache: voucher status must always be live.
-const CACHE = 'bluehub-v4';
-const PRECACHE = ['/loading', '/static/logo.png', '/static/icon-192.png', '/static/bg-beach.jpg'];
+const CACHE = 'bluehub-v5';
+const PRECACHE = ['/loading'];   // the loading screen inlines its own logo and colours
 const SLOW_MS = 3000;          // wait this long for a normal page before showing the loader
 let warmUntil = 0;             // after the server answers, skip the loader for a while
 
@@ -21,7 +21,14 @@ self.addEventListener('activate', e => {
 // A redirect from our app arrives as an opaque response (headers hidden): pass it through, don't show the loader
 const isOurs = res => res && (res.type === 'opaqueredirect' || res.headers.get('X-App') === 'bluehub');
 const loader = () => caches.match('/loading').then(r => r || Response.error());
-const markWarm = res => { if (res && res.ok && isOurs(res)) warmUntil = Date.now() + 120000; return res; };
+let loaderRefreshed = false;      // refresh the cached loading screen once per run (picks up branding changes)
+const markWarm = res => {
+  if (res && res.ok && isOurs(res)) {
+    warmUntil = Date.now() + 120000;
+    if (!loaderRefreshed) { loaderRefreshed = true; caches.open(CACHE).then(c => c.add('/loading')).catch(() => {}); }
+  }
+  return res;
+};
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -35,7 +42,7 @@ self.addEventListener('fetch', e => {
   }
 
   if (req.mode === 'navigate' && url.pathname !== '/loading') {
-    const page = fetch(req).then(res => { if (isOurs(res)) warmUntil = Date.now() + 120000; return res; });
+    const page = fetch(req).then(markWarm);
     if (Date.now() < warmUntil) {                          // server known to be awake: no loader
       e.respondWith(page.catch(loader));
       return;

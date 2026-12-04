@@ -8,8 +8,10 @@ const db = require('./db');
 const V = require('./views');
 const { qrSvg } = require('./qr');
 const loadingPage = require('./loading');
+const brand = require('./brand');
 const P = require('./payviews');
 const AV = require('./annviews');
+const BV = require('./brandviews');
 V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
@@ -45,9 +47,9 @@ function deviceId(req, res) {
   return id;
 }
 
-function readBody(req) {
+function readBody(req, max = 1e5) {
   return new Promise((resolve, reject) => {
-    let data = ''; req.on('data', c => { data += c; if (data.length > 1e5) req.destroy(); });
+    let data = ''; req.on('data', c => { data += c; if (data.length > max) { req.destroy(); resolve({}); } });
     req.on('end', () => {
       try { const isJson = (req.headers['content-type'] || '').includes('json'); let b = isJson ? JSON.parse(data || '{}') : Object.fromEntries(new URLSearchParams(data));
         if (!b || typeof b !== 'object' || Array.isArray(b)) b = {}; resolve(b); }
@@ -145,19 +147,21 @@ route('POST', '/order/:token/txn', async (req, res, { params }) => {
   }
   redirect(res, '/order/' + encodeURIComponent(token));
 });
-route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req)), 'image/svg+xml',
+route('GET', '/qr.svg', (req, res, { query }) => send(res, 200, qrSvg(publicUrl(req), { dark: brand.get().primary, logoData: brand.getAsset('qr-logo.png')?.data }), 'image/svg+xml',
   { 'Cache-Control': 'public, max-age=86400', ...(query.download ? { 'Content-Disposition': 'attachment; filename="voucher-page-qr.svg"' } : {}) }));
 route('GET', '/offline', (req, res) => send(res, 200, V.offline()));
-const LOADING_HTML = loadingPage(V.BRAND);
+const buildLoading = b => loadingPage(b.name, { primary: b.primary, accent: b.accent, logoData: brand.getAsset('qr-logo.png')?.data });
+let LOADING_HTML = buildLoading(brand.get());
+brand.onChange(b => { LOADING_HTML = buildLoading(b); });
 route('GET', '/loading', (req, res) => send(res, 200, LOADING_HTML, 'text/html; charset=utf-8', { 'Cache-Control': 'no-cache' }));
 route('GET', '/sw.js', (req, res) => send(res, 200, fs.readFileSync(path.join(__dirname, 'public', 'sw.js')), 'text/javascript', { 'Cache-Control': 'no-cache' }));
 route('GET', '/manifest.webmanifest', (req, res) => send(res, 200, JSON.stringify({
   name: V.BRAND + ' WiFi', short_name: V.BRAND, description: 'Sign in to ' + V.BRAND + ' WiFi with your voucher code',
-  start_url: '/', scope: '/', display: 'standalone', background_color: '#020560', theme_color: '#020560',
+  start_url: '/', scope: '/', display: 'standalone', background_color: brand.get().primary, theme_color: brand.get().primary,
   icons: [
-    { src: '/static/icon-192.png', sizes: '192x192', type: 'image/png' },
-    { src: '/static/icon-512.png', sizes: '512x512', type: 'image/png' },
-    { src: '/static/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    { src: brand.url('icon-192.png'), sizes: '192x192', type: 'image/png' },
+    { src: brand.url('icon-512.png'), sizes: '512x512', type: 'image/png' },
+    { src: brand.url('icon-maskable-512.png'), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
   ],
 }), 'application/manifest+json'));
 
@@ -193,6 +197,12 @@ route('GET', '/api/vouchers/:code', (req, res, { params }) => {
 // Active announcements for customer pages (polled every ~30s)
 route('GET', '/announcements.json', (req, res) => send(res, 200, JSON.stringify(db.activeAnnouncements().map(a => ({ id: a.id, message: a.message, level: a.level }))),
   'application/json', { 'Cache-Control': 'no-store' }));
+// Brand images (uploaded on the Branding page, or the built-in defaults)
+route('GET', '/brand/:file', (req, res, { params, query }) => {
+  const a = brand.getAsset(params.file);
+  if (!a) return send(res, 404, 'Not found', 'text/plain');
+  send(res, 200, a.data, a.mime, { 'Cache-Control': query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300' });
+});
 route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
 
 // Admin auth
@@ -267,6 +277,29 @@ route('POST', '/admin/announcements', async (req, res) => {
   redirect(res, '/admin/announcements', flashCookie('ok', b.level === 'flash' ? 'Flash popup sent.' : 'Banner sent.'));
 }, A);
 route('POST', '/admin/announcements/:id/end', (req, res, { params }) => { db.endAnnouncement(Number(params.id)); redirect(res, '/admin/announcements', flashCookie('ok', 'Announcement taken down.')); }, A);
+// ---------- branding ----------
+const brandPage = (req, res) => { const b = brand.get();
+  send(res, 200, BV.adminBranding({ b, warnings: brand.checkColours(b.primary, b.accent), hasLogo: brand.hasCustom('logo.png'), hasBg: brand.hasCustom('bg.jpg'), envDefaults: brand.ENV_DEFAULTS, flash: takeFlash(req, res) })); };
+route('GET', '/admin/branding', brandPage, A);
+route('POST', '/admin/branding', async (req, res) => {
+  const b = await readBody(req);
+  try { brand.saveSettings(b); } catch (e) { return redirect(res, '/admin/branding', flashCookie('error', e.message)); }
+  const w = brand.checkColours(brand.get().primary, brand.get().accent);
+  redirect(res, '/admin/branding', flashCookie(w.length ? 'error' : 'ok', w.length ? 'Saved, but check the colour warning below.' : 'Branding saved. It is live now.'));
+}, A);
+route('POST', '/admin/branding/reset', (req, res) => { brand.resetSettings(); redirect(res, '/admin/branding', flashCookie('ok', 'Name, contact and colours reset to defaults.')); }, A);
+route('POST', '/admin/branding/logo', async (req, res) => {
+  const b = await readBody(req, 8e6);
+  try { brand.saveLogoSet((b && b.images) || {}); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { ok: false, error: e.message }); }
+}, A);
+route('POST', '/admin/branding/background', async (req, res) => {
+  const b = await readBody(req, 5e6);
+  try { brand.saveBackground(b && b.image); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { ok: false, error: e.message }); }
+}, A);
+route('POST', '/admin/branding/reset-images', async (req, res) => {
+  const b = await readBody(req); brand.resetImages(b.which === 'background' ? 'background' : 'logo');
+  redirect(res, '/admin/branding', flashCookie('ok', b.which === 'background' ? 'Background reset.' : 'Logo reset.'));
+}, A);
 route('GET', '/admin/plans', (req, res) => send(res, 200, V.plans({ plans: db.listPlans(true), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/plans', async (req, res) => {
   const b = await readBody(req); const mins = Math.round(Number(b.duration) * Number(b.unit));
@@ -287,6 +320,7 @@ const STATIC = path.join(__dirname, 'public');
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/static/style.css') return send(res, 200, brand.themedCss(), 'text/css; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     if (url.pathname.startsWith('/static/')) {
       const file = path.join(STATIC, path.normalize(url.pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
       if (!file.startsWith(STATIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
