@@ -134,6 +134,8 @@ const views = {
     const hidden = ['mac', 'ip', 'dst', 'link-login', 'link-login-only', 'link-orig']
       .filter(k => params[k]).map(k => `<input type="hidden" name="${k}" value="${esc(params[k])}">`).join('');
     return layout('Connect', `
+<div class="v-layout">
+<div class="v-col v-col-main">
 <div class="v-card">
   <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">SIGN IN</h1>
@@ -156,9 +158,11 @@ ${payMethods.length ? `<div class="v-buy">
   <a class="v-last-order" href="#" hidden>View my last purchase</a>
 </div>
 <script>try{var t=localStorage.getItem('bh_last_order');if(t){var a=document.querySelector('.v-last-order');a.href='/order/'+encodeURIComponent(t);a.hidden=false;}}catch(e){}</script>` : ''}
+</div>
+<div class="v-col v-col-side">
 ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
   `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
-  <p>${payMethods.length ? 'Pay with mobile money above, or buy' : 'Buy'} a voucher from our attendant.</p></div>` : ''}
+  <p>${payMethods.length ? 'Pay with mobile money, or buy' : 'Buy'} a voucher from our attendant.</p></div>` : ''}
 <div class="v-contact">
   <p>Need a voucher or help? Contact us on <b>${esc(brand.get().contact_local)}</b></p>
   <div class="v-contact-btns">
@@ -172,7 +176,9 @@ ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
     </a>
   </div>
 </div>
-${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
+${publicUrl ? views.appBox(publicUrl) : ''}
+</div>
+</div>`, { bodyClass: 'voucher portal-page' });
   },
 
   appBox(publicUrl) {
