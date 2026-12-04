@@ -92,6 +92,7 @@ ${admin && !topbar && (tenant.ctx().user || {}).actor === 'owner' ? `<div class=
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
 </main>
+<footer class="site-foot">© ${new Date().getFullYear()} Supreme World Corporation. All rights reserved.</footer>
 <div class="busy" hidden><div class="busy-ring"></div></div>
 ${!admin && bodyClass !== 'auth' ? ANN_SCRIPT : ''}
 <script>

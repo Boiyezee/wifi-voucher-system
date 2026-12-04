@@ -856,3 +856,13 @@ html{background:#eef0f6}
 .v-link{margin:1.1rem 0 1.2rem}
 .v-card .v-btn{display:block;width:100%;min-width:0;padding:.85rem;font-weight:800;letter-spacing:.04em}
 .v-card .v-btn:hover{filter:brightness(1.05)}
+
+/* signature / copyright line at the bottom of every page */
+.site-foot{position:relative;z-index:1;text-align:center;font-size:.78rem;letter-spacing:.01em;color:var(--muted);padding:.4rem 1rem 1.6rem}
+body.voucher .site-foot,body.auth .site-foot{color:rgba(255,255,255,.85);text-shadow:0 1px 3px rgba(0,0,0,.5);margin-top:-1.2rem}
+/* keep the signature at the bottom of the screen without adding scroll */
+body.voucher,body.auth,body.admin{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+body.voucher main.center,body.auth main.center{min-height:0 !important;flex:1 0 auto}
+body.admin main.wrap{flex:1 0 auto;width:100%}
+body.voucher .site-foot,body.auth .site-foot{margin-top:0;padding-top:0}
+body.voucher .site-foot,body.auth .site-foot{width:max-content;max-width:calc(100% - 2rem);margin:0 auto 1rem;padding:.35rem .95rem;border-radius:999px;background:rgba(2,5,96,.5);text-shadow:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
