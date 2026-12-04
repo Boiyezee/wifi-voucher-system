@@ -127,22 +127,82 @@ ${publicUrl ? views.appBox(publicUrl) : ''}`, { bodyClass: 'voucher' });
   </div>
   <div class="v-install" hidden>
     <button type="button" class="v-btn v-install-btn">INSTALL APP</button>
-    <p class="v-install-help" hidden>On iPhone: tap <b>Share</b> <span aria-hidden="true">⎋</span>, then <b>Add to Home Screen</b>.</p>
   </div>
+</div>
+<div class="ios-sheet" id="ios-sheet" hidden>
+  <div class="ios-backdrop" data-close></div>
+  <div class="ios-panel" role="dialog" aria-modal="true" aria-labelledby="ios-title">
+    <button type="button" class="ios-close" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <img src="/static/logo.png" alt="" class="ios-logo">
+    <h2 id="ios-title">Install ${esc(BRAND)}</h2>
+    <div class="ios-mode ios-mode-steps">
+      <p class="ios-lead">Add ${esc(BRAND)} to your home screen in 3 taps:</p>
+      <ol class="ios-steps">
+        <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#0a84ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></span>
+          <span>Tap the <b>Share</b> button <span class="ios-where"></span></span></li>
+        <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1c1c1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span>
+          <span>Scroll down and tap <b>Add to Home Screen</b></span></li>
+        <li><span class="ios-ico ios-ico-add">Add</span>
+          <span>Tap <b>Add</b>. ${esc(BRAND)} appears on your home screen like an app.</span></li>
+      </ol>
+    </div>
+    <div class="ios-mode ios-mode-inapp" hidden>
+      <p class="ios-lead">This page is open inside another app, which can't install it. Open it in <b>Safari</b> first:</p>
+      <ol class="ios-steps">
+        <li><span class="ios-ico">•••</span><span>Tap the menu (<b>•••</b> or the compass) and choose <b>Open in Safari</b> or <b>Open in browser</b></span></li>
+        <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#1c1c1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></span><span>Or copy the link and paste it into Safari</span></li>
+      </ol>
+      <button type="button" class="v-btn ios-copy">COPY LINK</button>
+    </div>
+  </div>
+  <div class="ios-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#ffcc00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
 </div>
 <script>
 (function(){
   var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (standalone) return;
-  var box = document.querySelector('.v-install'), btn = box.querySelector('button'), help = box.querySelector('.v-install-help'), deferred;
+  var ua = navigator.userAgent;
+  var box = document.querySelector('.v-install'), btn = box.querySelector('button'), deferred;
   // iPhone/iPod, and iPads (which report themselves as a Mac but have a touch screen)
-  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  var ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var ipad = ios && !/iphone|ipod/i.test(ua);
+  // Browsers inside other apps can't add to the home screen
+  var inApp = /FBAN|FBAV|FB_IAB|Instagram|Line[/]|Snapchat|Twitter|LinkedInApp|TikTok|musical_ly|GSA[/]/.test(ua);
+  var chrome = /CriOS/.test(ua), firefox = /FxiOS/.test(ua);
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; box.hidden = false; });
   window.addEventListener('appinstalled', function(){ box.hidden = true; });
   if (ios) box.hidden = false;
+
+  var sheet = document.getElementById('ios-sheet'), lastFocus;
+  function openSheet(){
+    var steps = sheet.querySelector('.ios-mode-steps'), inapp = sheet.querySelector('.ios-mode-inapp');
+    steps.hidden = inApp; inapp.hidden = !inApp;
+    // Where the Share button is depends on the browser and device
+    var bottom = !inApp && !ipad && !chrome && !firefox;           // Safari on iPhone: toolbar at the bottom
+    sheet.querySelector('.ios-where').textContent =
+      firefox ? '(open the menu \u2630 at the bottom first)' :
+      chrome ? 'at the top right, next to the address bar' :
+      ipad ? 'at the top right of Safari' : 'in the toolbar at the bottom of Safari';
+    sheet.classList.toggle('arrow-bottom', bottom);
+    sheet.classList.toggle('arrow-top', !inApp && (ipad || chrome));
+    lastFocus = document.activeElement; sheet.hidden = false;
+    document.documentElement.style.overflow = 'hidden';
+    sheet.querySelector('.ios-close').focus();
+  }
+  function closeSheet(){ sheet.hidden = true; document.documentElement.style.overflow = ''; if (lastFocus) lastFocus.focus(); }
+  sheet.addEventListener('click', function(e){ if (e.target.closest('[data-close]')) closeSheet(); });
+  sheet.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeSheet(); });
+  sheet.querySelector('.ios-copy').addEventListener('click', function(){
+    var b = this, url = location.origin + '/';
+    function done(){ b.textContent = 'LINK COPIED'; setTimeout(function(){ b.textContent = 'COPY LINK'; }, 2500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, fallback); else fallback();
+    function fallback(){ var t = document.createElement('textarea'); t.value = url; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select(); t.setSelectionRange(0, url.length); try { document.execCommand('copy'); done(); } catch (e) {} document.body.removeChild(t); }
+  });
+
   btn.addEventListener('click', function(){
     if (deferred) { deferred.prompt(); deferred.userChoice.finally(function(){ deferred = null; box.hidden = true; }); }
-    else help.hidden = false;
+    else if (ios) openSheet();
   });
 })();
 </script>`;

@@ -372,3 +372,29 @@ body.admin{background:
 a,button,label,input,select{-webkit-tap-highlight-color:rgba(0,0,0,0)}
 /* Don't let iOS enlarge text by itself when the phone is turned sideways */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* ---------- iPhone "Add to Home Screen" guide ---------- */
+.ios-sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.ios-sheet[hidden]{display:none}
+.ios-backdrop{position:absolute;inset:0;background:rgba(2,5,40,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.ios-panel{position:relative;width:100%;max-width:440px;margin:0 .6rem calc(5.2rem + env(safe-area-inset-bottom,0px));background:#fff;color:#1c1c1e;border-radius:24px;
+  padding:1.6rem 1.3rem 1.4rem;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35);animation:iosup .28s ease-out;max-height:calc(100dvh - 7rem);overflow:auto}
+.ios-sheet.arrow-top{align-items:flex-start}
+.ios-sheet.arrow-top .ios-panel{margin:4.6rem .6rem 0}
+@keyframes iosup{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.ios-close{position:absolute;top:10px;right:10px;width:44px;height:44px;border:0;border-radius:50%;background:#f2f2f7;color:#3a3a3c;display:grid;place-items:center;cursor:pointer}
+.ios-close:focus-visible{outline:3px solid #0a84ff;outline-offset:2px}
+.ios-logo{width:60px;height:60px;border-radius:14px;margin:0 auto .5rem;display:block}
+.ios-panel h2{margin:0 0 .35rem;font-size:1.25rem;color:#020560}
+.ios-lead{margin:0 0 1rem;color:#48484a;font-size:.95rem;line-height:1.4}
+.ios-steps{list-style:none;margin:0 0 .4rem;padding:0;text-align:left;display:flex;flex-direction:column;gap:.7rem}
+.ios-steps li{display:flex;align-items:center;gap:.8rem;background:#f2f2f7;border-radius:14px;padding:.7rem .8rem;font-size:.95rem;line-height:1.35}
+.ios-ico{flex:none;width:40px;height:40px;border-radius:10px;background:#fff;display:grid;place-items:center;font-weight:700;color:#1c1c1e;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.ios-ico-add{color:#0a84ff;font-size:.85rem}
+.ios-where{color:#636366}
+.ios-copy{margin-top:.6rem}
+.ios-arrow{position:absolute;left:50%;bottom:calc(.6rem + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4));animation:iosbob 1.1s ease-in-out infinite}
+.ios-sheet.arrow-bottom .ios-arrow{display:block}
+.ios-sheet.arrow-top .ios-arrow{display:block;top:.6rem;bottom:auto;left:auto;right:1.2rem;transform:rotate(180deg);animation:iosbobup 1.1s ease-in-out infinite}
+@keyframes iosbob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,8px)}}
+@keyframes iosbobup{0%,100%{transform:rotate(180deg) translateY(0)}50%{transform:rotate(180deg) translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.ios-panel,.ios-arrow{animation:none}}
