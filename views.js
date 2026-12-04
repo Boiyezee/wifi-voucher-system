@@ -96,6 +96,7 @@ ${body}
 ${!admin && bodyClass !== 'auth' ? ANN_SCRIPT : ''}
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+(function(){ var cur = document.querySelector('.topbar nav a[aria-current="page"]'); if (cur && cur.parentNode.scrollWidth > cur.parentNode.clientWidth) cur.parentNode.scrollLeft = cur.offsetLeft - 12; })();
 // Label each table cell with its column name, so tables can become stacked cards on phones
 document.querySelectorAll('.table-card table').forEach(function(t){
   var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });

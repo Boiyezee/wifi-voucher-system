@@ -703,3 +703,146 @@ a.sec-link:hover{border-color:var(--brand);color:var(--brand)}
   .v-layout{gap:2.5rem}
   .v-col-main .v-card{max-width:400px}
 }
+
+/* =====================================================================
+   BENTO THEME: big rounded cards, pill chips & buttons, bold headings.
+   Blue Hub navy (#020560) + yellow (#ffcc00). These two colours (and their
+   rgba forms) are swapped for each client's own colours automatically.
+   ===================================================================== */
+:root{--bg:#eef0f6;--card:#fff;--ink:#0b0e2b;--muted:#6b6f8a;--line:#e6e8f1;--brand:#020560;--brand2:#020560;--r:26px}
+body{font-family:Montserrat,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+h1{font-size:2rem;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+h2{font-weight:700;letter-spacing:-.015em}
+a{color:#020560}
+body.admin{background:radial-gradient(800px 380px at 100% -8%,rgba(255,204,0,.22),transparent 62%),radial-gradient(700px 360px at -10% 0%,rgba(2,5,96,.08),transparent 60%),#eef0f6;background-attachment:fixed}
+
+/* header: navy pill bar, yellow active pill, white log-out pill */
+.topbar{background:#020560;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;border-radius:999px;padding:.5rem .55rem .5rem 1rem;box-shadow:0 14px 34px rgba(2,5,96,.28)}
+.topbar nav{background:rgba(255,255,255,.08);border:0;box-shadow:none;padding:.28rem}
+.topbar nav a{color:rgba(255,255,255,.82);font-weight:600}
+.topbar nav a:hover,.topbar nav a:focus-visible{background:rgba(255,255,255,.12);box-shadow:none;color:#fff}
+.topbar nav a[aria-current="page"]{background:#ffcc00;color:#020560;box-shadow:none}
+.topbar nav a[aria-current="page"] .nav-count{background:#020560;color:#ffcc00}
+.topbar .logo span{opacity:.65}
+.logout-btn{background:#fff;color:#020560;border:0;box-shadow:none}
+.logout-btn:hover{background:#ffcc00;border:0}
+@media (max-width:1180px){.topbar{border-radius:30px}}
+@media (max-width:700px){.topbar{border-radius:26px}}
+
+/* cards & summary tiles */
+.card{border-radius:var(--r);box-shadow:none;border:1px solid var(--line);padding:1.5rem}
+.tiles{gap:.9rem}
+.tile{border-radius:24px;box-shadow:none;border:1px solid var(--line);padding:1.15rem 1.3rem}
+.tile span{font-weight:500}
+.tile b{display:block;font-size:1.9rem;font-weight:800;letter-spacing:-.03em;line-height:1.15;margin:.25rem 0 .1rem}
+.tiles .tile:first-child{background:#ffcc00;border-color:#ffcc00;color:#020560}
+.tiles .tile:first-child span,.tiles .tile:first-child small{color:rgba(2,5,96,.72)}
+.tiles .tile:nth-child(2){background:#020560;border-color:#020560;color:#fff}
+.tiles .tile:nth-child(2) span,.tiles .tile:nth-child(2) small{color:rgba(255,255,255,.7)}
+.tile.tile-alert,.tile.tile-warn{box-shadow:none}
+.tile.tile-warn{border-color:#f59e0b}
+
+/* buttons */
+.btn{border-radius:999px;padding:.62rem 1.25rem;font-weight:700;border:1.5px solid var(--line);background:#fff;color:#020560;transition:background .15s,border-color .15s,color .15s}
+.btn:hover{border-color:#020560}
+.btn.primary{background:#020560;border-color:#020560;color:#fff}
+.btn.primary:hover{background:#ffcc00;border-color:#ffcc00;color:#020560}
+.btn.approve{background:#ffcc00;border-color:#ffcc00;color:#020560}
+.btn.approve:hover{background:#020560;border-color:#020560;color:#fff}
+.btn.reject{border-radius:999px}
+button.link{color:#020560;font-weight:600}
+
+/* form fields inside the admin and control panel */
+.wrap input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),.wrap select,.wrap textarea{background:#f3f4f9;border:1.5px solid transparent;border-radius:14px;padding:.72rem .95rem}
+.wrap input:focus,.wrap select:focus,.wrap textarea:focus{outline:none;border-color:#020560;background:#fff;box-shadow:0 0 0 4px rgba(255,204,0,.35)}
+.wrap textarea{width:100%;font:inherit}
+
+/* status chips */
+.badge{display:inline-flex;align-items:center;gap:.38rem;padding:.3rem .72rem .3rem .62rem;font-size:.72rem;font-weight:700;letter-spacing:.04em}
+.badge::before{content:"";width:.45rem;height:.45rem;border-radius:50%;background:currentColor;flex:none}
+.badge.active{background:rgba(255,204,0,.3);color:#020560}
+.badge.unused{background:rgba(2,5,96,.09);color:#020560}
+.badge.expired{background:#eceef4;color:#6b6f8a}
+.badge.revoked{background:#fde8e8;color:#b42318}
+
+/* tables */
+.table-card{border-radius:var(--r)}
+th{background:#f6f7fb;color:#6b6f8a}
+td{border-bottom-color:#eff0f6}
+tbody tr:hover td{background:#fafbfe}
+.row-pending td{background:rgba(255,204,0,.1)}
+
+/* messages */
+.flash{border-radius:18px;padding:.85rem 1.1rem;font-weight:500}
+.flash.ok{background:rgba(255,204,0,.25);color:#020560}
+
+/* charts */
+.bar i{background:#020560;border-radius:8px 8px 3px 3px}
+.bar:last-child i{background:#ffcc00}
+
+/* pills: tabs, filters, links */
+.team-tabs a,.cl-chip,.sec-link{border:1.5px solid var(--line)}
+.team-tabs a.on,.cl-chip.on{background:#020560;border-color:#020560;color:#fff}
+.cl-chip.on span{background:#ffcc00;color:#020560}
+a.sec-link:hover{border-color:#ffcc00;background:#ffcc00;color:#020560}
+
+/* control panel client cards */
+.client-row{border-radius:var(--r);border:1px solid var(--line);box-shadow:none}
+.client-row.own{background:#020560;border-color:#020560;color:#fff}
+.client-row.own .cr-id small,.client-row.own dt{color:rgba(255,255,255,.65)}
+.client-row.own .cr-url{color:#ffcc00}
+.client-row.own .badge.active{background:#ffcc00}
+.client-row.is-pending{background:#fffbe6;border-color:#ffcc00}
+.cr-avatar{border-radius:50%;background:#020560;color:#ffcc00}
+.own .cr-avatar{background:#ffcc00;color:#020560}
+.owner-banner{border-radius:999px;background:#ffcc00;border-color:#ffcc00;color:#020560}
+.owner-banner a{color:#020560}
+
+/* sign-in pages (admin, control panel, reseller): navy card, yellow pill button */
+.auth-card{background:#020560;border:1px solid rgba(255,255,255,.12);border-radius:30px;box-shadow:0 30px 70px rgba(2,5,96,.45)}
+.auth-card h1{font-weight:800;letter-spacing:-.03em}
+.auth-sub,.auth-note,.auth-opt{color:rgba(255,255,255,.68)}
+.auth-note a{color:#ffcc00}
+.auth-card label{color:rgba(255,255,255,.88)}
+.auth-card input{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:14px}
+.auth-card input::placeholder{color:rgba(255,255,255,.45)}
+.auth-card input:focus{outline:none;border-color:#ffcc00;box-shadow:0 0 0 4px rgba(255,204,0,.25)}
+.auth-card input:-webkit-autofill,.auth-card input:-webkit-autofill:hover,.auth-card input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 1000px #020560 inset}
+.auth-btn{background:#ffcc00;color:#020560;border-radius:999px;font-weight:800;padding:.85rem}
+.auth-btn:hover{filter:brightness(1.05)}
+.auth-btn.su-wa{background:#ffcc00;color:#020560}
+
+/* client sign-up page */
+.su-intro{background:rgba(2,5,96,.78);border-color:rgba(255,255,255,.12);border-radius:30px}
+.su-kicker{color:#ffcc00}
+.su-lead{color:rgba(255,255,255,.85)}.su-lead b{color:#ffcc00}
+.su-ico{background:#ffcc00;border-radius:50%}
+.su-perks span,.su-steps span{color:rgba(255,255,255,.68)}
+.su-steps li::before{background:#ffcc00;color:#020560}
+.su-card p{color:rgba(255,255,255,.75)}
+.su-form .su-addr{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:14px}
+.su-addr span,.su-hint{color:rgba(255,255,255,.55) !important}
+.su-plans legend{color:rgba(255,255,255,.88)}
+.su-plan-box{background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.14);border-radius:20px}
+.su-radio{border-color:rgba(255,255,255,.45)}
+.su-price small{color:rgba(255,255,255,.6)}
+.su-plan input:checked + .su-plan-box{border-color:#ffcc00;background:rgba(255,204,0,.12);box-shadow:0 0 0 3px rgba(255,204,0,.22)}
+.su-plan input:checked + .su-plan-box .su-radio{border-color:#ffcc00;background:radial-gradient(circle,#ffcc00 0 45%,transparent 50%)}
+.su-plan input:focus-visible + .su-plan-box{outline-color:#ffcc00}
+.su-feats .yes{color:rgba(255,255,255,.92)}.su-feats .no{color:rgba(255,255,255,.35)}
+.su-tick{background:#ffcc00;color:#020560}
+
+/* customer pages: softer bento cards, price rows as pills */
+.v-prices,.v-contact,.v-app{border-radius:28px;box-shadow:0 10px 30px rgba(2,5,96,.12)}
+.v-prices li{background:#f3f4f9;border:0;border-radius:999px;padding:.6rem 1rem;margin:.4rem 0}
+.v-prices li:last-child{border:0}
+.v-prices li b{color:#020560}
+.v-prices h3{margin-bottom:.7rem}
+html{background:#eef0f6}
+.topbar .logo{white-space:nowrap}
+/* phones: one swipeable row of menu pills */
+@media (max-width:700px){
+  .topbar nav{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;justify-self:stretch;max-width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+  .topbar nav::-webkit-scrollbar{display:none}
+  .topbar nav a{flex:none;scroll-snap-align:start}
+}
