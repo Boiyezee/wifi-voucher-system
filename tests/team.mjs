@@ -117,5 +117,6 @@ ok('site admin still works after downgrade', (await req('/kiosk/admin', { j: kj 
 await req(`/owner/clients/${kid}/loginas`, { method: 'POST', j: own });
 ok('owner visit is logged as Platform owner', (await req('/kiosk/admin/team/activity', { j: kj })).status === 200 && new DatabaseSync(path.join(DIR, 'tenants', 'kiosk.db')).prepare("SELECT 1 FROM activity WHERE actor='owner'").get());
 
+ok('email not set up is explained', (await req('/owner/plans', { j: own })).text.includes("Email isn't set up yet"));
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);

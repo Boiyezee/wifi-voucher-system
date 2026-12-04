@@ -139,7 +139,7 @@ ${stats ? `<div class="tiles">
 </div>`, { flash, pending });
 }
 
-function plansPage({ plans, settings, flash, pending }) {
+function plansPage({ plans, settings, flash, pending, email = { status: { ready: false, reason: '' }, log: [] } }) {
   return page('Plans & settings', `
 <h1>Plans &amp; settings</h1>
 <form method="post" action="/owner/plans" class="card table-card owner-plans">
@@ -165,6 +165,25 @@ function plansPage({ plans, settings, flash, pending }) {
     </div>
     <button class="btn primary">Save settings</button>
   </form>
+</section>
+<section class="card" id="emails">
+  <h2>Email notifications</h2>
+  ${email.status.ready
+    ? `<p class="email-state ok">✓ Sending through <b>${esc(email.status.provider)}</b> from <b>${esc(email.status.from)}</b></p>`
+    : `<div class="email-state off"><p><b>Email isn't set up yet</b> (${esc(email.status.reason)}).</p><p class="small">Create a free account with Brevo (or Resend), verify your sender address, then add these settings in Render → Environment: <code>EMAIL_API_KEY</code> (your API key) and <code>EMAIL_FROM</code> (the verified address). Your choices below are saved either way.</p></div>`}
+  <form method="post" action="/owner/emails" class="stack">
+    <label>Send sign-up alerts to (up to 5 addresses, separated by commas)<input name="notify_emails" value="${esc(settings.notify_emails)}" placeholder="you@example.com" autocomplete="email"></label>
+    <fieldset class="email-toggles"><legend>Send these emails</legend>
+      ${[['email_owner_signup', 'To you: a new client signed up'], ['email_client_received', 'To the client: we received your sign-up'], ['email_client_approved', 'To the client: your site is live (when you approve)'], ['email_client_rejected', 'To the client: sign-up not approved (when you reject)']]
+        .map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" value="1"${settings[k] === '1' ? ' checked' : ''}> ${l}</label>`).join('')}
+    </fieldset>
+    <p class="small muted">Clients only get emails if they gave an email address when signing up.</p>
+    <div class="row-btns"><button class="btn primary">Save email settings</button></div>
+  </form>
+  <form method="post" action="/owner/emails/test" class="row-btns"><button class="btn"${email.status.ready ? '' : ' disabled title="Set up email first"'}>Send a test email to me</button></form>
+  <h3>Recent emails</h3>
+  <div class="table-card email-log"><table><thead><tr><th>When</th><th>Type</th><th>To</th><th>Subject</th><th>Result</th></tr></thead>
+  <tbody>${email.log.map(e => `<tr><td class="small">${fmtDate(e.at)}</td><td class="small">${esc(e.kind)}</td><td class="small">${esc(e.recipient)}</td><td class="small">${esc(e.subject)}</td><td>${e.ok ? '<span class="badge active">sent</span>' : `<span class="badge revoked">failed</span><div class="small muted">${esc(e.error || '')}</div>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No emails yet.</td></tr>'}</tbody></table></div>
 </section>`, { flash, pending });
 }
 

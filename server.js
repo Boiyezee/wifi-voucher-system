@@ -17,6 +17,8 @@ const platform = require('./platform');
 const OV = require('./ownerviews');
 const SV = require('./staffviews');
 const auth = require('./auth');
+const emails = require('./emails');
+const mailer = require('./mailer');
 V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
@@ -513,6 +515,7 @@ route('POST', '/signup', async (req, res) => {
   let c;
   try { c = platform.signup({ ...b, phone: normPhone(b.phone) }); } catch (e) { return again(e.message); }
   failed('signup:' + clientIp(req));             // counts towards the hourly limit
+  emails.onSignup(c, { origin: origin(req), brand: brand.get().name });
   send(res, 200, OV.signupDone({ c, settings, host: hostLabel(req) }));
 }, { mainOnly: true });
 
@@ -555,8 +558,9 @@ route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
   if (!c) return redirect(res, '/owner', flashCookie('error', 'Client not found.'));
   try {
     switch (params.action) {
-      case 'approve': platform.approve(id, { plan: b.plan, days: b.days }); return back('ok', `${c.business} is live at /${c.slug}/.`);
-      case 'reject': platform.setStatus(id, 'rejected'); return back('ok', 'Sign-up rejected.');
+      case 'approve': platform.approve(id, { plan: b.plan, days: b.days }); emails.onApproved(platform.getById(id), { origin: origin(req), brand: brand.get().name });
+        return back('ok', `${c.business} is live at /${c.slug}/.${c.email && platform.settings().email_client_approved === '1' ? ` Emailing ${c.email}.` : ''}`);
+      case 'reject': platform.setStatus(id, 'rejected'); emails.onRejected(c, { origin: origin(req), brand: brand.get().name }); return back('ok', 'Sign-up rejected.');
       case 'suspend': platform.setStatus(id, 'suspended'); return back('ok', 'Site suspended. Their pages are offline.');
       case 'activate': platform.setStatus(id, 'active'); return back('ok', 'Site reactivated.');
       case 'payment': platform.recordPayment(id, { amount: b.amount, days: b.days, note: b.note }); return back('ok', 'Payment saved. Paid-until date extended.');
@@ -599,7 +603,17 @@ route('GET', '/owner/activity', (req, res, { query }) => {
   send(res, 200, OV.activity({ rows: rows.slice(0, 400), sites: allSites().map(st => ({ key: st.main ? '_main' : st.c.slug, name: st.name })), site: String(query.site || ''), pending: platform.pendingCount() }));
 }, O);
 route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount() })), O);
-route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount() })), O);
+route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
+  email: { status: mailer.status(), log: platform.emailLog(30) } })), O);
+route('POST', '/owner/emails', async (req, res) => {
+  try { platform.saveEmailSettings(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans#emails', flashCookie('error', e.message)); }
+  redirect(res, '/owner/plans#emails', flashCookie('ok', 'Email settings saved.'));
+}, O);
+route('POST', '/owner/emails/test', async (req, res) => {
+  const to = platform.notifyList(); if (!to.length) return redirect(res, '/owner/plans#emails', flashCookie('error', 'Add your email address first, then save.'));
+  const r = await emails.sendTest(to, { origin: origin(req), brand: brand.get().name });
+  redirect(res, '/owner/plans#emails', flashCookie(r.ok ? 'ok' : 'error', r.ok ? `Test email sent to ${to.join(', ')}. Check your inbox (and spam folder).` : `Test email failed: ${r.error}`));
+}, O);
 route('POST', '/owner/plans', async (req, res) => {
   try { platform.savePlans(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans', flashCookie('error', e.message)); }
   redirect(res, '/owner/plans', flashCookie('ok', 'Plans saved.'));

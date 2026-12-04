@@ -18,6 +18,13 @@ async function req(p, { method = 'GET', body, headers = {}, j, json } = {}) {
 }
 const flash = r => decodeURIComponent(r.set.join(';'));
 const pdb = () => new DatabaseSync(path.join(DIR, 'platform.db'));
+// Fake email provider: records what the app sends
+import http from 'node:http';
+const mails = [];
+const mock = http.createServer((q, s) => { let d = ''; q.on('data', c => d += c); q.on('end', () => { const body = JSON.parse(d || '{}'); mails.push({ key: q.headers['api-key'], body });
+  const failing = (body.to || []).some(t => String(t.email || t).startsWith('fail@')); s.writeHead(failing ? 400 : 201, { 'content-type': 'application/json' }); s.end(JSON.stringify(failing ? { message: 'invalid recipient' } : { messageId: 'x' })); }); }).listen(5590);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mailTo = (addr, subj) => mails.find(m => m.body.to.some(t => t.email === addr) && m.body.subject.includes(subj));
 const SU = { business: 'GreenWave WiFi', slug: 'greenwave', contact_name: 'Ama Kollie', phone: '0771234567', email: 'ama@example.com', password: 'greenpass1', password2: 'greenpass1', plan: 'basic' };
 
 // ---------- sign-up ----------
@@ -27,6 +34,10 @@ r = await req('/signup', { method: 'POST', body: { ...SU, password2: 'nope' } })
 r = await req('/signup', { method: 'POST', body: { ...SU, phone: '12' } }); ok('bad phone refused', r.status === 400 && r.text.includes('mobile number'));
 r = await req('/signup', { method: 'POST', body: SU }); ok('signup works', r.status === 200 && r.text.includes('waiting for approval'));
 r = await req('/signup', { method: 'POST', body: { ...SU, business: 'Copycat' } }); ok('duplicate address refused', r.status === 400 && r.text.includes('already taken'));
+await sleep(400);
+{ const o = mailTo('owner@bluehub.test', 'New sign-up: GreenWave WiFi (greenwave)');
+  ok('owner emailed about the sign-up', !!o && o.key === 'xkeysib-test' && o.body.sender.email === 'noreply@bluehub.test' && o.body.htmlContent.includes('/owner/clients/') && o.body.textContent.includes('0771234567'));
+  ok('client emailed that sign-up was received', !!mailTo('ama@example.com', 'We received your sign-up')); }
 ok('password stored hashed', pdb().prepare("SELECT pw_hash FROM clients WHERE slug='greenwave'").get().pw_hash.startsWith('scrypt$'));
 ok('signup not on client sites', (await req('/greenwave/signup')).status !== 200);
 
@@ -49,7 +60,24 @@ r = await req('/owner', { j: own }); ok('overview lists pending client', r.statu
 const cid = pdb().prepare("SELECT id FROM clients WHERE slug='greenwave'").get().id;
 ok('client page 200', (await req(`/owner/clients/${cid}`, { j: own })).status === 200);
 ok('owner can preview a pending site', (await req('/greenwave/', { j: own })).status === 200);
-r = await req(`/owner/clients/${cid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own }); ok('approve works', flash(r).includes('is live'));
+r = await req(`/owner/clients/${cid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own }); ok('approve works', flash(r).includes('is live') && flash(r).includes('Emailing ama@example.com'));
+await sleep(400);
+{ const m = mailTo('ama@example.com', 'Your WiFi site is live'); ok('client emailed when approved', !!m && m.body.htmlContent.includes('/greenwave/admin') && m.body.textContent.includes('Paid until')); }
+r = await req('/owner/plans', { j: own }); ok('email settings show provider + log', r.text.includes('Sending through <b>Brevo</b>') && r.text.includes('owner@bluehub.test') && (r.text.match(/badge active">sent/g) || []).length >= 3);
+r = await req('/owner/emails', { method: 'POST', body: { notify_emails: 'not-an-email' }, j: own }); ok('bad alert address refused', flash(r).includes("isn't a valid email"));
+r = await req('/owner/emails/test', { method: 'POST', j: own }); ok('test email sent', flash(r).includes('Test email sent') && !!mailTo('owner@bluehub.test', 'Test email'));
+await req('/owner/emails', { method: 'POST', body: { notify_emails: 'boss@bluehub.test, fail@bluehub.test', email_client_received: '1', email_client_approved: '1', email_client_rejected: '1' }, j: own });
+let before = mails.length;
+await req('/signup', { method: 'POST', body: { ...SU, slug: 'quietsite', business: 'Quiet Site', email: '' } }); await sleep(400);
+ok('owner alert can be switched off; no client email without address', mails.length === before);
+await req('/owner/emails', { method: 'POST', body: { notify_emails: 'boss@bluehub.test, fail@bluehub.test', email_owner_signup: '1', email_client_rejected: '1' }, j: own });
+await req('/signup', { method: 'POST', body: { ...SU, slug: 'loudsite', business: 'Loud Site' } }); await sleep(400);
+ok('alert goes to every address listed', !!mails.find(m => m.body.subject.includes('Loud Site') && m.body.to.length === 2));
+ok('client email can be switched off', !mailTo('ama@example.com', 'received your sign-up, Loud Site'));
+r = await req('/owner/plans', { j: own }); ok('failed email shown in log', r.text.includes('badge revoked">failed') && r.text.includes('invalid recipient'));
+{ const q = pdb().prepare("SELECT id FROM clients WHERE slug='loudsite'").get().id; before = mails.length;
+  await req(`/owner/clients/${q}/reject`, { method: 'POST', j: own }); await sleep(400);
+  ok('client emailed when rejected', !!mailTo('ama@example.com', 'About your sign-up: Loud Site')); }
 
 // ---------- live client site ----------
 r = await req('/greenwave/'); ok('live site 200 with its name', r.status === 200 && r.text.includes('GreenWave WiFi') && !r.text.includes('Blue Hub'));
@@ -156,5 +184,6 @@ r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm:
 ok('delete works', r.loc === '/owner' && (await req('/greenwave/')).status === 404 && !fs.existsSync(path.join(DIR, 'tenants', 'greenwave.db')));
 ok('Blue Hub untouched', (await req('/')).text.includes('Blue Hub') && (await req('/static/style.css')).text.includes('#020560'));
 
+mock.close();
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);

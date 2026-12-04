@@ -592,3 +592,16 @@ td.pos{color:var(--ok);font-weight:600}td.neg{color:var(--bad);font-weight:600}
 a.sec-link:hover{border-color:var(--brand);color:var(--brand)}
 .sec-link.off{color:var(--muted);background:#f6f7fb;cursor:not-allowed}
 .sec-link .nav-count{margin:0}
+
+/* ---------- owner: email notifications ---------- */
+.email-state{border-radius:10px;padding:.65rem .85rem;margin:0 0 1rem;font-size:.92rem}
+.email-state.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.email-state.off{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}.email-state.off p{margin:.2rem 0}
+.email-toggles{border:1px solid var(--line);border-radius:10px;padding:.6rem .9rem .8rem;display:flex;flex-direction:column;gap:.45rem}
+.email-toggles legend{font-size:.85rem;color:var(--muted);padding:0 .3rem}
+.email-toggles .check{flex-direction:row !important;align-items:center;gap:.55rem;color:var(--ink) !important;font-size:.92rem !important}
+.email-toggles .check input{width:1.1rem;height:1.1rem;accent-color:var(--brand)}
+.row-btns{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.email-log{margin-top:.5rem;border:1px solid var(--line);border-radius:10px}
+.email-log td{white-space:normal}

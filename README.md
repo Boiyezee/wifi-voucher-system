@@ -30,6 +30,10 @@ ADMIN_PASSWORD=yourpassword node server.js
 | `ADMIN_PASSWORD` | `admin123` | Admin login. **Change this.** |
 | `OWNER_USERNAME` | `owner` | Control Panel (`/owner`) username (not case-sensitive) |
 | `OWNER_PASSWORD` | same as `ADMIN_PASSWORD` | Control Panel password. **Set a different one.** |
+| `EMAIL_API_KEY` | (off) | Brevo (`xkeysib-…`) or Resend (`re_…`) API key for sign-up emails |
+| `EMAIL_FROM` | (none) | Sender address you verified with Brevo/Resend |
+| `EMAIL_FROM_NAME` | business name | Sender name |
+| `OWNER_EMAIL` | (none) | Default address(es) for new sign-up alerts (can be changed in the Control Panel) |
 | `SESSION_SECRET` | random | Set this so admin logins survive restarts |
 | `BRAND_NAME` | `Blue Hub` | Name shown on the portal and tickets |
 | `CURRENCY` | `LRD` | Currency label |
@@ -79,6 +83,7 @@ One deployment can host many clients, each with their own voucher site at `yours
   - **Sites:** a directory with a direct link to every part of every site: customer pages, reseller portal, each admin section, team, activity, export
   - **Activity:** the activity logs of all sites in one list, filterable by site
   - **Billing:** every payment clients have made to you
+  - **Email notifications** (Plans & settings): alerts to you when a client signs up, and emails to the client when their sign-up is received, approved or rejected. Each can be switched on or off; there's a test button and a log of recent emails. Emails go through Brevo's or Resend's web API (Render's free plan blocks normal SMTP email)
   - sales today and in total for every site, plus your own income from clients
   - **Plans & settings:** names, monthly prices and features of the Basic / Standard / Pro plans (custom colours, own logo & photo, mobile money, announcements), billing currency, free-trial length and the contact number shown to clients
 - **Each client** gets the full admin (vouchers, printing, payments, plans, branding) at `/<name>/admin`, an Account page with their plan, renewal button and password change, and their own router API key.
@@ -129,6 +134,7 @@ Grant the device access for `remaining_seconds`.
 - `tenant.js`: which client site a request belongs to, plan features
 - `platform.js`: Control Panel records (clients, plans, payments)
 - `auth.js`: password hashing
+- `mailer.js` + `emails.js`: sending email (Brevo/Resend) and the sign-up messages
 - `staffviews.js`: Team pages and the reseller portal
 - `ownerviews.js`: Control Panel, sign-up and client Account pages
 

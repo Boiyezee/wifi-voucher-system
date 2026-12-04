@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS client_payments (
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS psettings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS email_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  error TEXT
+);
 `);
 
 const DEFAULT_PLANS = [
@@ -46,6 +55,12 @@ const DEFAULT_SETTINGS = {
   contact_local: process.env.CONTACT_PHONE || '0880220132',
   contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
   trial_days: '14',
+  // email notifications
+  notify_emails: process.env.OWNER_EMAIL || '',
+  email_owner_signup: '1',
+  email_client_received: '1',
+  email_client_approved: '1',
+  email_client_rejected: '1',
 };
 
 const nowIso = () => new Date().toISOString();
@@ -64,6 +79,21 @@ function saveSettings({ currency, contact_local, contact_intl, trial_days }) {
   if (intl && !/^\d{8,15}$/.test(intl)) throw new Error('International number should be digits with country code, e.g. 231880220132.');
   setS('currency', currency); setS('contact_local', String(contact_local || '').trim().slice(0, 20)); setS('contact_intl', intl); setS('trial_days', days);
 }
+const EMAIL_TOGGLES = ['email_owner_signup', 'email_client_received', 'email_client_approved', 'email_client_rejected'];
+function saveEmailSettings(b) {
+  const list = String(b.notify_emails || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (list.length > 5) throw new Error('Up to 5 email addresses.');
+  const bad = list.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)); if (bad) throw new Error(`"${bad}" isn't a valid email address.`);
+  setS('notify_emails', list.join(', '));
+  for (const k of EMAIL_TOGGLES) setS(k, b[k] === '1' ? '1' : '0');
+}
+const notifyList = () => String(settings().notify_emails || '').split(/[\s,;]+/).filter(Boolean);
+function logEmail(kind, recipient, subject, r) {
+  pdb.prepare('INSERT INTO email_log (at, kind, recipient, subject, ok, error) VALUES (?, ?, ?, ?, ?, ?)').run(nowIso(), kind, String(recipient).slice(0, 300), String(subject).slice(0, 200), r.ok ? 1 : 0, r.ok ? null : String(r.error || '').slice(0, 300));
+  pdb.prepare('DELETE FROM email_log WHERE id NOT IN (SELECT id FROM email_log ORDER BY id DESC LIMIT 300)').run();
+}
+const emailLog = (limit = 50) => pdb.prepare(`SELECT * FROM email_log ORDER BY id DESC LIMIT ${Math.min(limit, 300)}`).all();
+
 function plans() {
   try { const p = JSON.parse(getS('plans') || 'null');
     // plans saved before a feature existed take that feature's default
@@ -156,6 +186,6 @@ function setPassword(id, pw) {
 function setNotes(id, notes) { pdb.prepare('UPDATE clients SET notes = ? WHERE id = ?').run(String(notes || '').slice(0, 1000), id); }
 function remove(id) { pdb.prepare('DELETE FROM client_payments WHERE client_id = ?').run(id); pdb.prepare('DELETE FROM clients WHERE id = ?').run(id); }
 
-module.exports = { pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };
