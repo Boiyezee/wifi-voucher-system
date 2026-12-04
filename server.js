@@ -9,6 +9,7 @@ const V = require('./views');
 const { qrSvg } = require('./qr');
 const loadingPage = require('./loading');
 const P = require('./payviews');
+const AV = require('./annviews');
 V.pendingCount = () => { try { return db.pendingOrderCount(); } catch { return 0; } };
 
 const PORT = process.env.PORT || 3000;
@@ -189,6 +190,9 @@ route('GET', '/api/vouchers/:code', (req, res, { params }) => {
   if (!apiAuth(req)) return json(res, 401, { ok: false, error: 'Unauthorized' });
   const v = db.getVoucher(params.code); v ? json(res, 200, { ok: true, code: v.code, status: v.status, remaining_seconds: v.remaining_seconds, expires_at: v.expires_at, device_mac: v.device_mac }) : json(res, 404, { ok: false, error: 'Not found' });
 });
+// Active announcements for customer pages (polled every ~30s)
+route('GET', '/announcements.json', (req, res) => send(res, 200, JSON.stringify(db.activeAnnouncements().map(a => ({ id: a.id, message: a.message, level: a.level }))),
+  'application/json', { 'Cache-Control': 'no-store' }));
 route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
 
 // Admin auth
@@ -255,6 +259,14 @@ route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
     send(res, 404, 'Not found');
   } catch (e) { redirect(res, '/admin/payments', flashCookie('error', e.message)); }
 }, A);
+route('GET', '/admin/announcements', (req, res) => send(res, 200, AV.adminAnnouncements({ list: db.listAnnouncements(40), activeNow: db.stats().active, flash: takeFlash(req, res) })), A);
+route('POST', '/admin/announcements', async (req, res) => {
+  const b = await readBody(req);
+  try { db.createAnnouncement({ message: b.message, level: b.level, minutes: b.minutes }); }
+  catch (e) { return redirect(res, '/admin/announcements', flashCookie('error', e.message)); }
+  redirect(res, '/admin/announcements', flashCookie('ok', b.level === 'flash' ? 'Flash popup sent.' : 'Banner sent.'));
+}, A);
+route('POST', '/admin/announcements/:id/end', (req, res, { params }) => { db.endAnnouncement(Number(params.id)); redirect(res, '/admin/announcements', flashCookie('ok', 'Announcement taken down.')); }, A);
 route('GET', '/admin/plans', (req, res) => send(res, 200, V.plans({ plans: db.listPlans(true), flash: takeFlash(req, res) })), A);
 route('POST', '/admin/plans', async (req, res) => {
   const b = await readBody(req); const mins = Math.round(Number(b.duration) * Number(b.unit));

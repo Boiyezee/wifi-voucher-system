@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_txn ON orders(method, txn_id) WHERE txn_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+
+-- Announcements shown to customers on the Blue Hub pages / installed app
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT 'banner',   -- 'banner' | 'flash'
+  created_at TEXT NOT NULL,
+  expires_at TEXT,                        -- NULL = until ended
+  ended_at TEXT
+);
 `);
 
 // Default mobile money settings (used when nothing has been saved yet, e.g. after a
@@ -300,6 +310,27 @@ const api = {
       .run(String(reason || '').slice(0, 200) || 'Payment could not be confirmed.', nowIso(), id);
     if (!r.changes) throw new Error('Only submitted payments can be rejected');
   },
+
+  // ---------- announcements ----------
+  createAnnouncement({ message, level, minutes }) {
+    const msg = String(message || '').replace(/\r\n?/g, '\n').trim();
+    if (!msg) throw new Error('Write a message first.');
+    if (msg.length > 300) throw new Error('Keep the message under 300 characters.');
+    const lvl = level === 'flash' ? 'flash' : 'banner';
+    const now = new Date(); const mins = Number(minutes);
+    const expires = mins > 0 ? new Date(now.getTime() + Math.min(mins, 60 * 24 * 30) * 60000).toISOString() : null;
+    const r = db.prepare('INSERT INTO announcements (message, level, created_at, expires_at) VALUES (?, ?, ?, ?)').run(msg, lvl, now.toISOString(), expires);
+    return Number(r.lastInsertRowid);
+  },
+  activeAnnouncements() {
+    return db.prepare(`SELECT id, message, level, created_at, expires_at FROM announcements
+      WHERE ended_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 5`).all(nowIso());
+  },
+  listAnnouncements(limit = 30) {
+    return db.prepare(`SELECT * FROM announcements ORDER BY id DESC LIMIT ${Math.min(Number(limit) || 30, 200)}`).all()
+      .map(a => ({ ...a, active: !a.ended_at && (!a.expires_at || a.expires_at > nowIso()) }));
+  },
+  endAnnouncement(id) { db.prepare('UPDATE announcements SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(nowIso(), id); },
 
   stats() {
     const all = db.prepare('SELECT v.*, p.price FROM vouchers v JOIN plans p ON p.id = v.plan_id').all().map(decorate);

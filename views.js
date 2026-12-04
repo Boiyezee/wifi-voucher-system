@@ -18,6 +18,54 @@ const dayLabel = (iso, full = false) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.
 const fmtDate = iso => iso ? new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const fmtRemaining = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
 
+// Customer-side announcements: banner strips + flash popup, refreshed every 30s.
+// Messages are inserted with textContent only (never as HTML).
+const ANN_SCRIPT = `<script>
+(function(){
+  var bar = document.getElementById('bh-ann'); if (!bar || !window.fetch) return;
+  function seen(){ try { return JSON.parse(localStorage.getItem('bh_ann_seen') || '[]'); } catch (e) { return []; } }
+  function mark(id){ try { var s = seen(); if (s.indexOf(id) < 0) { s.push(id); localStorage.setItem('bh_ann_seen', JSON.stringify(s.slice(-60))); } } catch (e) {} }
+  var dismissedNow = {};   // also works when storage is blocked (private mode / captive browser)
+  function isSeen(id){ return dismissedNow[id] || seen().indexOf(id) >= 0; }
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function render(list){
+    var live = {}; list.forEach(function(a){ live[a.id] = 1; });
+    // banners
+    Array.prototype.forEach.call(bar.querySelectorAll('.ann-banner'), function(b){ if (!live[b.getAttribute('data-id')]) b.parentNode.removeChild(b); });
+    list.forEach(function(a){
+      if (a.level !== 'banner' || isSeen(a.id) || bar.querySelector('[data-id="' + a.id + '"]')) return;
+      var b = el('div', 'ann-banner'); b.setAttribute('data-id', a.id); b.setAttribute('role', 'status');
+      b.appendChild(el('span', 'ann-ico', '📢'));
+      b.appendChild(el('p', 'ann-text', a.message));
+      var x = el('button', 'ann-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss announcement');
+      x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      x.addEventListener('click', function(){ dismissedNow[a.id] = 1; mark(a.id); b.parentNode.removeChild(b); bar.hidden = !bar.children.length; });
+      b.appendChild(x); bar.appendChild(b);
+    });
+    bar.hidden = !bar.children.length;
+    // flash popup: newest unseen one
+    var open = document.getElementById('bh-flash');
+    if (open && !live[open.getAttribute('data-id')]) { open.parentNode.removeChild(open); open = null; }
+    if (open) return;
+    for (var i = 0; i < list.length; i++) { if (list[i].level === 'flash' && !isSeen(list[i].id)) { showFlash(list[i]); break; } }
+  }
+  function showFlash(a){
+    var w = el('div', 'ann-flash'); w.id = 'bh-flash'; w.setAttribute('data-id', a.id);
+    var p = el('div', 'ann-flash-panel'); p.setAttribute('role', 'alertdialog'); p.setAttribute('aria-modal', 'true'); p.setAttribute('aria-labelledby', 'bh-flash-t');
+    p.appendChild(el('div', 'ann-flash-ico', '📢'));
+    var h = el('h2', null, 'Announcement'); h.id = 'bh-flash-t'; p.appendChild(h);
+    p.appendChild(el('p', 'ann-flash-text', a.message));
+    var ok = el('button', 'v-btn', 'OK'); ok.type = 'button';
+    ok.addEventListener('click', function(){ dismissedNow[a.id] = 1; mark(a.id); w.parentNode.removeChild(w); poll(); });
+    p.appendChild(ok); w.appendChild(el('div', 'ann-flash-bg')); w.appendChild(p); document.body.appendChild(w); ok.focus();
+  }
+  function poll(){ if (document.hidden) return;
+    fetch('/announcements.json', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : []; }).then(render).catch(function(){}); }
+  poll(); setInterval(poll, 30000);
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) poll(); });
+})();
+</script>`;
+
 function layout(title, body, { admin = false, flash, bodyClass } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -33,14 +81,16 @@ function layout(title, body, { admin = false, flash, bodyClass } = {}) {
 <meta name="apple-mobile-web-app-title" content="${esc(BRAND)}">
 <link rel="stylesheet" href="/static/style.css?v=${CSS_V}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
+${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
 ${admin ? `<header class="topbar"><a class="logo" href="/admin"><img src="/static/logo.png" alt="" width="34" height="34">${esc(BRAND)} <span>Admin</span></a>
-<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+<nav>${[['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans']].map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>` : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
 </main>
 <div class="busy" hidden><div class="busy-ring"></div></div>
+${!admin && bodyClass !== 'auth' ? ANN_SCRIPT : ''}
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
 // Label each table cell with its column name, so tables can become stacked cards on phones

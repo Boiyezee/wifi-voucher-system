@@ -142,5 +142,26 @@ ok('7th order from one device blocked', last.status === 400 && last.text.include
 r = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0882222222' }, j: jar() }); ok('other customer can still buy', r.status === 303);
 r = await req('/admin/payments/settings', { method: 'POST', body: { orange_enabled: '1', orange_number: '' }, j: adm }); ok('cannot enable Orange without number', decodeURIComponent(r.h.get('set-cookie') || '').includes('Add a receiving number'));
 
+// ---------- announcements ----------
+ok('announcements empty at start', JSON.parse((await req('/announcements.json')).text).length === 0);
+ok('announce page needs login', (await req('/admin/announcements', { j: jar() })).loc === '/admin/login');
+ok('announce POST needs login', (await req('/admin/announcements', { method: 'POST', body: { message: 'x' }, j: jar() })).loc === '/admin/login');
+ok('admin announce page 200', (await req('/admin/announcements', { j: adm })).status === 200);
+r = await req('/admin/announcements', { method: 'POST', body: { message: '   ' }, j: adm }); ok('empty message refused', decodeURIComponent(r.h.get('set-cookie') || '').includes('Write a message'));
+r = await req('/admin/announcements', { method: 'POST', body: { message: 'x'.repeat(301) }, j: adm }); ok('over-long message refused', decodeURIComponent(r.h.get('set-cookie') || '').includes('under 300'));
+await req('/admin/announcements', { method: 'POST', body: { message: 'Maintenance 2-3pm', level: 'banner', minutes: '60' }, j: adm });
+await req('/admin/announcements', { method: 'POST', body: { message: '<b>Down</b>', level: 'flash', minutes: '0' }, j: adm });
+let anns = JSON.parse((await req('/announcements.json')).text);
+ok('both announcements live', anns.length === 2 && anns.some(a => a.level === 'flash') && anns.some(a => a.level === 'banner'));
+ok('announcements not cached', (await req('/announcements.json')).h.get('cache-control') === 'no-store');
+r = await req('/admin/announcements', { j: adm }); ok('admin list escapes message', r.text.includes('&lt;b&gt;Down&lt;/b&gt;') && !r.text.includes('<b>Down</b>'));
+ok('customer pages carry the announcement bar', (await req('/')).text.includes('id="bh-ann"') && (await req('/status')).text.includes('id="bh-ann"'));
+ok('admin login has no announcement bar', !(await req('/admin/login')).text.includes('id="bh-ann"'));
+const annId = db.prepare("SELECT id FROM announcements WHERE level = 'banner'").get().id;
+await req(`/admin/announcements/${annId}/end`, { method: 'POST', j: adm });
+anns = JSON.parse((await req('/announcements.json')).text); ok('ended announcement removed', anns.length === 1 && anns[0].level === 'flash');
+db.prepare("UPDATE announcements SET expires_at = '2000-01-01T00:00:00.000Z' WHERE level = 'flash'").run();
+ok('expired announcement removed', JSON.parse((await req('/announcements.json')).text).length === 0);
+
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);
