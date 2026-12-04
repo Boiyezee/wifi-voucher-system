@@ -629,3 +629,60 @@ a.sec-link:hover{border-color:var(--brand);color:var(--brand)}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
 .email-log{margin-top:.5rem;border:1px solid var(--line);border-radius:10px}
 .email-log td{white-space:normal}
+
+/* ---------- owner overview: client cards ---------- */
+.clients-panel{margin-top:.4rem}
+.clients-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem 1rem;margin-bottom:.9rem}
+.clients-toolbar h2{margin:0;font-size:1.15rem;margin-right:auto}
+.clients-search{max-width:280px;padding:.55rem .8rem}
+.clients-filters{display:flex;flex-wrap:wrap;gap:.4rem;flex-basis:100%}
+.cl-chip{font:inherit;font-size:.85rem;font-weight:600;padding:.4rem .8rem;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.cl-chip span{display:inline-block;min-width:1.3rem;padding:0 .35rem;margin-left:.2rem;border-radius:999px;background:#eef1f8;color:var(--muted);font-size:.75rem;text-align:center}
+.cl-chip.on{background:var(--ink);border-color:var(--ink);color:#fff}.cl-chip.on span{background:rgba(255,255,255,.2);color:#fff}
+.clients{display:flex;flex-direction:column;gap:.7rem}
+.client-row{display:grid;grid-template-columns:290px minmax(0,1fr) 190px;align-items:center;gap:1.2rem;background:var(--card);border-radius:var(--r);padding:1rem 1.2rem;box-shadow:0 1px 2px rgba(20,33,61,.06),0 6px 24px rgba(20,33,61,.05);border:1px solid transparent}
+.client-row[hidden]{display:none}
+.client-row.own{border-color:#c7d2fe;background:linear-gradient(0deg,#fff,#f7f8ff)}
+.client-row.is-pending{border-color:#fcd34d;background:#fffdf3}
+.cr-main{display:flex;gap:.8rem;align-items:center;min-width:0}
+.cr-avatar{flex:none;width:2.6rem;height:2.6rem;border-radius:12px;display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(135deg,#1d4ed8,#020560)}
+.own .cr-avatar{background:linear-gradient(135deg,#ffcc00,#f59e0b);color:#020560}
+.cr-id{min-width:0;display:flex;flex-direction:column;gap:.05rem}
+.cr-id b{font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-id small{color:var(--muted);font-size:.82rem}
+.cr-url{font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-stats{display:grid;grid-template-columns:.9fr 1.35fr 1.1fr 1fr 1fr;gap:.4rem 1rem;margin:0}
+.cr-stats div{min-width:0}
+.cr-stats dt{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:.15rem}
+.cr-stats dd{margin:0;font-size:.92rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-stats .soon{display:block;font-size:.75rem}
+.cr-actions{display:flex;gap:.45rem;justify-content:flex-end}
+.cr-actions .btn{padding:.45rem .95rem;white-space:nowrap}
+.cl-empty{text-align:center;padding:1rem}
+/* tablet: name + buttons on top, figures underneath */
+@media (max-width:1100px){
+  .client-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main actions" "stats stats";gap:.9rem 1rem}
+  .cr-main{grid-area:main}.cr-actions{grid-area:actions}.cr-stats{grid-area:stats;border-top:1px solid var(--line);padding-top:.8rem}
+}
+/* phone: stacked card */
+@media (max-width:600px){
+  .clients-search{max-width:none;flex:1 1 100%}
+  .clients-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.2rem;-webkit-overflow-scrolling:touch}
+  .cl-chip{flex:none}
+  .client-row{grid-template-columns:1fr;grid-template-areas:"main" "stats" "actions";padding:.95rem 1rem}
+  .cr-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1rem}
+  .cr-stats div:nth-child(3){grid-column:1 / -1}
+  .cr-actions{justify-content:stretch}.cr-actions .btn{flex:1}
+}
+
+.cr-stats dd .badge{white-space:nowrap}
+.tiles.tiles-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1000px){.tiles.tiles-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){.tiles.tiles-5{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.tiles-5 .tile:first-child{grid-column:1 / -1}}
+
+/* header: menu moves to its own row when the screen is too narrow for one line */
+.topbar nav a{white-space:nowrap}
+@media (max-width:1180px) and (min-width:701px){
+  .topbar{grid-template-columns:1fr auto;row-gap:.55rem}
+  .topbar nav{grid-column:1 / -1;grid-row:2;justify-self:center;flex-wrap:wrap;justify-content:center;border-radius:22px}
+}

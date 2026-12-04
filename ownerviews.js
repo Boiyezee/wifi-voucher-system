@@ -5,7 +5,7 @@ const tenant = require('./tenant');
 
 const num = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const cash = (cur, n) => `${esc(cur)} ${num(n)}`;
-const STATUS = { active: ['active', 'Active'], pending: ['unused', 'Awaiting approval'], expired: ['expired', 'Expired'],
+const STATUS = { active: ['active', 'Active'], pending: ['unused', 'Pending'], expired: ['expired', 'Expired'],
   suspended: ['revoked', 'Suspended'], rejected: ['revoked', 'Rejected'] };
 const statusBadge = s => { const [cls, label] = STATUS[s] || ['unused', s]; return `<span class="badge ${cls}">${label}</span>`; };
 const day = iso => iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -39,6 +39,39 @@ function login({ error }) {
 </div>`, { bodyClass: 'auth', docTitle: 'Control Panel' });
 }
 
+
+// Which filter groups a client belongs to
+function groupOf(c) {
+  const g = [c.effective === 'pending' ? 'pending' : c.effective === 'active' ? 'active' : 'off'];
+  if (c.effective === 'active' && c.expires_at && Date.parse(c.expires_at) - Date.now() < 7 * 86400e3) g.push('soon');
+  return g;
+}
+function clientRow(r, host) {
+  const c = r.client; const left = c ? daysLeft(c.expires_at) : null;
+  const initials = r.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const live = !c || (c.status !== 'pending' && c.status !== 'rejected');
+  const stat = (label, value, cls = '') => `<div class="${cls}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<article class="client-row${c ? '' : ' own'}${c && c.status === 'pending' ? ' is-pending' : ''}"${c ? ` data-group="${groupOf(c).join(' ')}" data-search="${esc([c.business, c.slug, c.contact_name, c.phone, c.email].join(' ').toLowerCase())}"` : ''}>
+  <div class="cr-main">
+    <span class="cr-avatar" aria-hidden="true">${esc(initials)}</span>
+    <div class="cr-id"><b>${esc(r.name)}</b>
+      <small>${c ? `${esc(c.contact_name)} · ${esc(c.phone)}` : 'Your own site · all features'}</small>
+      <a class="cr-url" href="${esc(r.url)}" target="_blank" rel="noopener" title="${esc(host + r.url)}">${c ? esc(r.url) : esc(host)}</a></div>
+  </div>
+  <dl class="cr-stats">
+    ${stat('Plan', c ? esc(c.planName) : 'All features')}
+    ${stat('Status', c ? statusBadge(c.effective) : statusBadge('active'))}
+    ${stat('Paid until', c ? (c.expires_at ? `${day(c.expires_at)}${c.effective === 'active' && left <= 7 ? ` <span class="soon">${left}d left</span>` : ''}` : '—') : 'Always')}
+    ${stat('Sales today', r.stats ? cash(r.currency, r.stats.revenueToday) : '—', 'num')}
+    ${stat('Total sales', r.stats ? cash(r.currency, r.stats.revenue) : '—', 'num')}
+  </dl>
+  <div class="cr-actions">
+    ${c ? `<a class="btn${c.status === 'pending' ? ' primary' : ''}" href="/owner/clients/${c.id}">${c.status === 'pending' ? 'Review' : 'Manage'}</a>` : ''}
+    ${live ? `<a class="btn" href="${c ? `/${esc(c.slug)}/admin` : '/admin'}">Admin</a>` : ''}
+  </div>
+</article>`;
+}
+
 // rows: [{ client|null (null = your own site), name, url, currency, stats|null, pendingPayments }]
 function dashboard({ rows, income, settings, pending, expiringSoon, flash, host }) {
   const totals = {};
@@ -47,28 +80,35 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host 
   const totalList = Object.entries(totals);
   return page('Overview', `
 <h1>Overview</h1>
-<div class="tiles">
-  <div class="tile"><span>Active client sites</span><b>${active}</b><small>${rows.length - 1} clients in total</small></div>
+<div class="tiles tiles-5">
+  <div class="tile"><span>Active client sites</span><b>${active}</b><small>${rows.length - 1} client${rows.length === 2 ? '' : 's'} in total</small></div>
   <div class="tile${pending ? ' tile-alert' : ''}"><span>Awaiting approval</span><b>${pending}</b></div>
   <div class="tile${expiringSoon ? ' tile-warn' : ''}"><span>Expiring in 7 days</span><b>${expiringSoon}</b></div>
   <div class="tile"><span>Your income this month</span><b>${cash(settings.currency, income.month)}</b><small>${cash(settings.currency, income.total)} all time</small></div>
   <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
 </div>
-<div class="card table-card owner-clients"><table>
-<thead><tr><th>Business</th><th>Address</th><th>Plan</th><th>Status</th><th>Paid until</th><th>Sales today</th><th>Total sales</th><th></th></tr></thead>
-<tbody>${rows.map(r => {
-    const c = r.client; const left = c ? daysLeft(c.expires_at) : null;
-    return `<tr class="${c && c.status === 'pending' ? 'row-pending' : ''}">
-  <td><b>${esc(r.name)}</b>${c ? `<div class="small muted">${esc(c.contact_name)} · ${esc(c.phone)}</div>` : '<div class="small muted">Your own site</div>'}</td>
-  <td class="small"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(host + r.url)}</a></td>
-  <td>${c ? esc(c.planName) : 'All features'}</td>
-  <td>${c ? statusBadge(c.effective) : statusBadge('active')}</td>
-  <td class="small">${c ? (c.expires_at ? `${day(c.expires_at)}${c.effective === 'active' && left <= 7 ? ` <span class="soon">(${left}d)</span>` : ''}` : '—') : 'Always'}</td>
-  <td>${r.stats ? cash(r.currency, r.stats.revenueToday) : '—'}</td>
-  <td>${r.stats ? cash(r.currency, r.stats.revenue) : '—'}</td>
-  <td class="owner-act">${c ? `<a class="btn" href="/owner/clients/${c.id}">${c.status === 'pending' ? 'Review' : 'Manage'}</a>${c.status !== 'pending' && c.status !== 'rejected' ? ` <a class="btn" href="/${esc(c.slug)}/admin">Admin</a>` : ''}` : `<a class="btn" href="/admin">Admin</a>`}</td></tr>`;
-  }).join('')}</tbody>
-</table></div>
+<section class="clients-panel">
+  <div class="clients-toolbar">
+    <h2>Clients</h2>
+    <input type="search" class="clients-search" id="cl-search" placeholder="Search name, address or phone" aria-label="Search clients">
+    <div class="clients-filters" role="group" aria-label="Filter by status">${[['all', 'All'], ['pending', 'Awaiting approval'], ['active', 'Active'], ['soon', 'Expiring soon'], ['off', 'Expired / suspended']]
+      .map(([k, l], i) => { const n = k === 'all' ? rows.length - 1 : rows.filter(r => r.client && groupOf(r.client) .includes(k)).length;
+        return `<button type="button" class="cl-chip${i ? '' : ' on'}" data-f="${k}" aria-pressed="${i ? 'false' : 'true'}">${l} <span>${n}</span></button>`; }).join('')}</div>
+  </div>
+  <div class="clients" id="cl-list">${rows.map(r => clientRow(r, host)).join('')}
+    <p class="muted cl-empty" id="cl-empty" hidden>No clients match.</p>
+  </div>
+</section>
+<script>
+(function(){
+  var q = document.getElementById('cl-search'), chips = document.querySelectorAll('.cl-chip'), rows = document.querySelectorAll('.client-row[data-group]'), empty = document.getElementById('cl-empty'), f = 'all';
+  function apply(){ var t = q.value.trim().toLowerCase(), shown = 0;
+    rows.forEach(function(r){ var ok = (f === 'all' || r.getAttribute('data-group').indexOf(f) >= 0) && (!t || r.getAttribute('data-search').indexOf(t) >= 0); r.hidden = !ok; if (ok) shown++; });
+    empty.hidden = shown > 0 || !rows.length; }
+  chips.forEach(function(c){ c.addEventListener('click', function(){ f = c.getAttribute('data-f'); chips.forEach(function(x){ x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c); }); apply(); }); });
+  q.addEventListener('input', apply);
+})();
+</script>
 ${rows.length === 1 ? `<p class="muted">No clients yet. Share your sign-up page: <a href="/signup" target="_blank" rel="noopener">${esc(host)}/signup</a></p>` : ''}`, { flash, pending });
 }
 
