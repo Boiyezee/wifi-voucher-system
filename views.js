@@ -69,6 +69,22 @@ const ANN_SCRIPT = `<script>
 })();
 </script>`;
 
+// Client admins see a reminder 7 days before their plan ends
+function expiredNotice() {
+  const t = tenant.ctx(); if (t.main || !t.slug) return '';
+  try { const pf = require('./platform'), c = pf.get(t.slug); if (!c || pf.effectiveStatus(c) !== 'expired') return '';
+    return `<div class="auth-notice" role="status"><b>Subscription ended</b> on ${new Date(c.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}. Sign in to renew. Your vouchers and settings are kept.</div>`; } catch { return ''; }
+}
+function renewBanner() {
+  const t = tenant.ctx(); if (t.main || !t.slug || isCashier()) return '';
+  try {
+    const pf = require('./platform'), c = pf.get(t.slug); if (!c || !c.expires_at || c.status !== 'active') return '';
+    const left = Math.ceil((Date.parse(c.expires_at) - Date.now()) / 86400e3); if (left > 7) return '';
+    const when = new Date(c.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    if (pf.pendingRenewal(c.id)) return `<div class="renew-banner is-wait" role="status"><span>✓ Your renewal payment was sent. We'll confirm it soon.</span></div>`;
+    return `<div class="renew-banner" role="alert"><span>⏰ ${left <= 0 ? `Your plan ended on <b>${when}</b>. Your WiFi page is off until you renew.` : `Your plan ends on <b>${when}</b> (${left === 1 ? 'tomorrow' : left + ' days left'}). Renew now so your WiFi page keeps working.`}</span><a class="btn primary" href="/admin/account#renew">Renew now</a></div>`;
+  } catch { return ''; }
+}
 function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -91,6 +107,7 @@ ${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img 
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${admin && !topbar && (tenant.ctx().user || {}).actor === 'owner' ? `<div class="owner-banner" role="note"><span>👑 You're in <b>${esc(brand.get().name)}</b> as the platform owner.</span><span><a href="/owner/sites">All sites</a> · <a href="/owner">Control Panel</a></span></div>` : ''}
+${admin && !topbar ? renewBanner() : ''}
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
 </main>
@@ -328,6 +345,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <div class="auth-card">
   <h1>Sign In</h1>
   <p class="auth-sub">Welcome to ${esc(brand.get().name)} Admin</p>
+  ${expiredNotice()}
   ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
   <form method="post" action="/admin/login">
     <label for="username">Username <span class="auth-opt">(cashiers only)</span></label>

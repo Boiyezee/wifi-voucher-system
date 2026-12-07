@@ -15,10 +15,10 @@ const waLink = (intl, text) => `https://wa.me/${esc(intl)}?text=${encodeURICompo
 const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 
 function topbar(title, pending) {
-  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/messages', 'Messages'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings']];
-  let unread = 0; try { unread = require('./platform').newMessageCount(); } catch {}
+  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/messages', 'Messages'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings'], ['/owner/backup', 'Backup']];
+  let unread = 0, toConfirm = 0; try { const pf = require('./platform'); unread = pf.newMessageCount(); toConfirm = pf.pendingRenewalCount(); } catch {}
   return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
-<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}${l === 'Messages' && unread ? `<span class="nav-count" aria-label="${unread} new">${unread}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
+<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}${l === 'Messages' && unread ? `<span class="nav-count" aria-label="${unread} new">${unread}</span>` : ''}${l === 'Billing' && toConfirm ? `<span class="nav-count" aria-label="${toConfirm} payments to confirm">${toConfirm}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
 <form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
 }
 const page = (title, body, { flash, pending } = {}) => layout(title, body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
@@ -74,7 +74,7 @@ function clientRow(r, host) {
 }
 
 // rows: [{ client|null (null = your own site), name, url, currency, stats|null, pendingPayments }]
-function dashboard({ rows, income, settings, pending, expiringSoon, flash, host }) {
+function dashboard({ rows, income, settings, pending, expiringSoon, flash, host, renewals = [], due = [] }) {
   const totals = {};
   for (const r of rows) if (r.stats) { const t = totals[r.currency] ||= { today: 0, all: 0, n: 0 }; t.today += r.stats.revenueToday; t.all += r.stats.revenue; t.n += r.stats.soldToday; }
   const active = rows.filter(r => r.client && r.client.effective === 'active').length;
@@ -88,6 +88,8 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host 
   <div class="tile"><span>Your income this month</span><b>${cash(settings.currency, income.month)}</b><small>${cash(settings.currency, income.total)} all time</small></div>
   <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
 </div>
+${renewalsPanel(renewals, settings, '/owner')}
+${duePanel(due, settings, host)}
 <section class="clients-panel">
   <div class="clients-toolbar">
     <h2>Clients</h2>
@@ -204,6 +206,10 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
       <label>Phone number for calls (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
       <label>WhatsApp number with country code (can be a different number)<input name="contact_intl" value="${esc(settings.contact_intl)}" maxlength="15" inputmode="numeric"></label>
     </div>
+    <div class="brand-row">
+      <label>MTN MoMo number clients pay to<input name="momo_number" value="${esc(settings.momo_number)}" maxlength="12" inputmode="tel" placeholder="0555589512"></label>
+      <label>Name on that MoMo account<input name="momo_name" value="${esc(settings.momo_name)}" maxlength="40" placeholder="Blue Hub"></label>
+    </div>
     <button class="btn primary">Save settings</button>
   </form>
 </section>
@@ -309,14 +315,47 @@ function unavailable({ c, status, adminPath, settings }) {
       expired: ['Subscription ended', `Your subscription ended on ${day(c.expires_at)}. Renew to switch your site back on. Your vouchers and settings are kept.`],
       rejected: ['Not approved', 'This sign-up was not approved. Please get in touch if you think this is a mistake.'],
     }[status] || ['Unavailable', 'This site is not available.'];
-    return layout(msg[0], `<div class="auth-card su-card"><h1>${esc(msg[0])}</h1><p class="auth-sub">${esc(c.business)}</p><p>${esc(msg[1])}</p>${contact}</div>`, { bodyClass: 'auth su' });
+    return layout(msg[0], `<div class="auth-card su-card"><h1>${esc(msg[0])}</h1><p class="auth-sub">${esc(c.business)}</p><p>${esc(msg[1])}</p>${status === 'expired' ? '<a class="auth-btn su-wa" href="/admin/login">Sign in to renew</a>' : ''}${contact}</div>`, { bodyClass: 'auth su' });
   }
   return layout('Unavailable', `<div class="v-card"><img class="v-logo" src="${V.brand.url('logo.png')}" alt="">
 <h1 class="v-title">NOT AVAILABLE</h1><p class="v-sub">${esc(c.business)} WiFi sign-in isn't available right now. Please ask the attendant.</p></div>`, { bodyClass: 'voucher' });
 }
 
+function renewCard({ c, plan, plans, settings, pending, history, periods }) {
+  const last = history.find(r => r.status !== 'pending');
+  const hist = history.length ? `<details class="renew-hist"><summary>Payment history</summary><ul>${history.map(r => `<li><span>${day(r.created_at)} · ${r.months} month${r.months > 1 ? 's' : ''} · ${cash(settings.currency, r.amount)}</span>${r.status === 'approved' ? '<span class="badge active">Confirmed</span>' : r.status === 'rejected' ? `<span class="badge revoked">Rejected</span>${r.note ? `<small>${esc(r.note)}</small>` : ''}` : '<span class="badge unused">Waiting</span>'}</li>`).join('')}</ul></details>` : '';
+  if (pending) return `<section class="card renew-card" id="renew">
+    <h2>Renew your plan</h2>
+    <div class="renew-wait"><span class="badge unused">Waiting for confirmation</span>
+      <p>We received your payment details: <b>${pending.months} month${pending.months > 1 ? 's' : ''} of ${esc(planName(pending.plan))}</b>, ${cash(settings.currency, pending.amount)}, transaction <code>${esc(pending.txn)}</code>. Your site will be renewed as soon as we confirm it, usually within a few hours.</p>
+      <form method="post" action="/admin/account/renew/cancel"><button class="btn">Made a mistake? Cancel and send again</button></form></div>
+    ${hist}</section>`;
+  if (!settings.momo_number) return `<section class="card renew-card" id="renew"><h2>Renew your plan</h2><p>Contact us to renew.</p>${hist}</section>`;
+  return `<section class="card renew-card" id="renew">
+    <h2>Renew your plan</h2>
+    ${last && last.status === 'rejected' ? `<p class="brand-lock">Your last payment (${esc(last.txn)}) was not confirmed${last.note ? `: ${esc(last.note)}` : '.'} Please check and send again.</p>` : ''}
+    <form method="post" action="/admin/account/renew" class="stack renew-form">
+      <label>Plan<select name="plan" id="rn-plan">${plans.map(p => `<option value="${esc(p.id)}" data-price="${Number(p.price)}"${p.id === plan.id ? ' selected' : ''}>${esc(p.name)} — ${cash(settings.currency, p.price)}/month${p.id === plan.id ? ' (current)' : ''}</option>`).join('')}</select></label>
+      <label>How long<select name="months" id="rn-months">${periods.map(([m]) => `<option value="${m}">${m === 12 ? '1 year' : m + ' month' + (m > 1 ? 's' : '')}</option>`).join('')}</select></label>
+      <ol class="renew-steps">
+        <li>Send <b class="renew-total" id="rn-total">${cash(settings.currency, plan.price)}</b> by MTN MoMo to <b>${esc(settings.momo_number)}</b>${settings.momo_name ? ` (${esc(settings.momo_name)})` : ''}.</li>
+        <li>Enter the transaction ID from your MoMo message, and the number you paid from.</li>
+      </ol>
+      <div class="brand-row">
+        <label>Transaction ID<input name="txn" required maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="e.g. 8457291034"></label>
+        <label>Paid from number<input name="payer_phone" required maxlength="16" inputmode="tel" placeholder="0881234567" value="${esc(c.phone || '')}"></label>
+      </div>
+      <button class="btn primary">I've paid, renew my site</button>
+    </form>
+    ${hist}
+    <script>(function(){ var p = document.getElementById('rn-plan'), m = document.getElementById('rn-months'), t = document.getElementById('rn-total'), cur = ${JSON.stringify(settings.currency)};
+      function upd(){ var n = Number(p.options[p.selectedIndex].getAttribute('data-price')) * Number(m.value); t.textContent = cur + ' ' + n.toLocaleString('en-US'); }
+      p.addEventListener('change', upd); m.addEventListener('change', upd); })();</script>
+  </section>`;
+}
+
 // ---------- client admin: Account + upgrade ----------
-function account({ c, plan, plans, settings, flash }) {
+function account({ c, plan, plans, settings, flash, pending, history = [], periods = [] }) {
   const st = c.effective;
   return layout('Account', `
 <h1>Account</h1>
@@ -326,9 +365,10 @@ function account({ c, plan, plans, settings, flash }) {
     <p>${statusBadge(st)} ${c.expires_at ? `Paid until <b>${day(c.expires_at)}</b> (${Math.max(0, daysLeft(c.expires_at))} days left)` : ''}</p>
     ${featureList(plan)}
     <p class="small muted">Other plans: ${plans.filter(p => p.id !== plan.id).map(p => `${esc(p.name)} (${cash(settings.currency, p.price)}/month)`).join(', ')}</p>
-    ${settings.contact_intl ? `<a class="btn primary" href="${waLink(settings.contact_intl, `Hello, this is ${c.business} (${c.slug}). I'd like to renew / change my plan.`)}" target="_blank" rel="noopener">Renew or upgrade on WhatsApp</a>` : ''}
+    ${settings.contact_intl ? `<a class="btn" href="${waLink(settings.contact_intl, `Hello, this is ${c.business} (${c.slug}). I have a question about my plan.`)}" target="_blank" rel="noopener">Questions? WhatsApp us</a>` : ''}
     ${c.api_key ? `<h3>Router API key</h3><p class="small muted">For connecting your router. Keep it secret.</p><code class="owner-key">${esc(c.api_key)}</code>` : ''}
   </section>
+  ${renewCard({ c, plan, plans, settings, pending, history, periods })}
   <section class="card">
     <h2>Change password</h2>
     <form method="post" action="/admin/account/password" class="stack">
@@ -380,7 +420,7 @@ function sites({ sites, host, pending }) {
 <h1>Sites</h1>
 <p class="muted lead">Every part of every site. You're signed in as the owner, so admin pages open straight away without their passwords. A yellow banner at the top reminds you when you're inside a site.</p>
 <section class="card site-card"><h2>Platform</h2><div class="sec-links">
-  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/business', 'Business landing page')}${link('/contact', 'Contact page')}${link('/owner/messages', 'Contact messages')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
+  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/owner/backup', 'Backup & restore')}${link('/business', 'Business landing page')}${link('/contact', 'Contact page')}${link('/owner/messages', 'Contact messages')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
 </div></section>
 ${sites.map(card).join('')}`, { pending });
 }
@@ -417,9 +457,89 @@ ${rows.map(m => `<article class="card msg ${m.status === 'new' ? 'msg-new' : ''}
 </div>`, { flash, pending });
 }
 
-function billing({ payments, income, settings, pending }) {
+// ---------- renewals: payments to confirm, clients due soon ----------
+const intlOf = p => { const d = String(p || '').replace(/\D/g, ''); return d.startsWith('0') ? '231' + d.slice(1) : d; };
+function renewalsPanel(list, settings, back) {
+  if (!list.length) return '';
+  return `<section class="card renew-panel" id="renewals">
+  <h2>Payments to confirm <span class="nav-count">${list.length}</span></h2>
+  <p class="muted small">Check your MoMo for each transaction ID before you confirm. Confirming renews the site straight away.</p>
+  <div class="renew-list">${list.map(r => `<article class="renew-item">
+    <div class="renew-main"><b><a href="/owner/clients/${r.client_id}">${esc(r.business)}</a></b>
+      <span class="renew-amt">${cash(settings.currency, r.amount)}</span>
+      <span class="small muted">${r.months} month${r.months > 1 ? 's' : ''} · ${esc(planName(r.plan))}${r.plan !== r.current_plan ? ` <b>(change from ${esc(planName(r.current_plan))})</b>` : ''}</span></div>
+    <dl class="renew-dl"><dt>Transaction ID</dt><dd><code>${esc(r.txn)}</code></dd><dt>Paid from</dt><dd><a href="tel:${esc(r.payer_phone)}">${esc(r.payer_phone)}</a></dd><dt>Sent</dt><dd>${fmtDate(r.created_at)}</dd></dl>
+    <div class="renew-actions">
+      <form method="post" action="/owner/renewals/${r.id}/approve"><input type="hidden" name="back" value="${esc(back)}"><button class="btn approve">Confirm payment</button></form>
+      <details><summary class="btn reject">Reject</summary><form method="post" action="/owner/renewals/${r.id}/reject" class="stack"><input type="hidden" name="back" value="${esc(back)}">
+        <label>Reason (the client sees this)<input name="note" maxlength="200" placeholder="e.g. Payment not received"></label><button class="btn reject">Reject payment</button></form></details>
+    </div></article>`).join('')}</div>
+</section>`;
+}
+function planName(id) { try { return require('./platform').planById(id).name; } catch { return id; } }
+function reminderText(c, settings, host) {
+  const ended = c.effective === 'expired';
+  const price = (() => { try { return require('./platform').planById(c.plan).price; } catch { return 0; } })();
+  return `Hello ${c.contact_name.split(' ')[0]}, this is ${V.BRAND}. Your WiFi voucher site ${c.business} (${host}/${c.slug}) ${ended ? 'ended' : 'ends'} on ${day(c.expires_at)}. ` +
+    `To renew, send ${cash(settings.currency, price).replace(/&amp;/g, '&')} per month to MTN MoMo ${settings.momo_number}${settings.momo_name ? ` (${settings.momo_name})` : ''}, ` +
+    `then sign in at ${host}/${c.slug}/admin/account and enter the transaction ID. Thank you!`;
+}
+function duePanel(due, settings, host) {
+  if (!due.length) return '';
+  return `<section class="card due-panel" id="due">
+  <h2>Due for renewal</h2>
+  <p class="muted small">Sites ending in the next 7 days, and sites that ended in the last 30 days. Send a reminder on WhatsApp in one tap.</p>
+  <div class="due-list">${due.map(c => { const d = daysLeft(c.expires_at); return `<div class="due-item">
+    <div><b><a href="/owner/clients/${c.id}">${esc(c.business)}</a></b><small>${esc(c.contact_name)} · ${esc(c.phone)}</small></div>
+    <span class="badge ${d <= 0 ? 'expired' : 'unused'}">${d <= 0 ? `Ended ${day(c.expires_at)}` : d === 1 ? 'Ends tomorrow' : `${d} days left`}</span>
+    <div class="due-actions">${c.phone ? `<a class="btn primary" href="${waLink(intlOf(c.phone), reminderText(c, settings, host))}" target="_blank" rel="noopener">Remind on WhatsApp</a>` : ''}<a class="btn" href="/owner/clients/${c.id}#payment">Record payment</a></div>
+  </div>`; }).join('')}</div>
+</section>`;
+}
+
+// ---------- backup & restore ----------
+function backupPage({ flash, pending, clients }) {
+  return page('Backup', `
+<h1>Backup &amp; restore</h1>
+<div class="grid2">
+  <section class="card">
+    <h2>Download a backup</h2>
+    <p>One file with <b>everything</b>: your Blue Hub site, all ${clients} client${clients === 1 ? '' : 's'}, their sites, vouchers, sales, team, routers, branding, billing and messages.</p>
+    <p class="small muted">On the free hosting plan, data is wiped when the server restarts. Download a backup every day, and after any big change, and keep it somewhere safe such as Google Drive.</p>
+    <a class="btn primary" href="/owner/backup/download" download>Download backup</a>
+  </section>
+  <section class="card">
+    <h2>Restore from a backup</h2>
+    <p>Puts everything back exactly as it was when the backup was made. <b>Anything added since then is replaced.</b></p>
+    <form id="restore-form" class="stack">
+      <label>Backup file<input type="file" id="restore-file" accept=".gz,.json,application/gzip" required></label>
+      <label class="check"><input type="checkbox" id="restore-ok" required> I understand this replaces all current data</label>
+      <button class="btn reject" id="restore-btn">Restore backup</button>
+      <p class="small" id="restore-msg" role="status"></p>
+    </form>
+  </section>
+</div>
+<script>
+(function(){
+  var f = document.getElementById('restore-form'), msg = document.getElementById('restore-msg'), btn = document.getElementById('restore-btn');
+  f.addEventListener('submit', function(e){
+    e.preventDefault();
+    var file = document.getElementById('restore-file').files[0];
+    if (!file || !document.getElementById('restore-ok').checked) { msg.textContent = 'Choose a backup file and tick the box first.'; return; }
+    btn.disabled = true; msg.textContent = 'Restoring… please keep this page open.';
+    fetch('/owner/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+      .then(function(r){ return r.json(); })
+      .then(function(j){ msg.textContent = j.ok ? j.msg : 'Restore failed: ' + j.error; msg.className = 'small ' + (j.ok ? 'ok-text' : 'bad-text'); btn.disabled = false; })
+      .catch(function(){ msg.textContent = 'Restore failed. Check your connection and try again.'; btn.disabled = false; });
+  });
+})();
+</script>`, { flash, pending });
+}
+
+function billing({ payments, income, settings, pending, renewals = [] }) {
   return page('Billing', `
 <h1>Billing</h1>
+${renewalsPanel(renewals, settings, '/owner/billing')}
 <div class="tiles">
   <div class="tile"><span>Income this month</span><b>${cash(settings.currency, income.month)}</b></div>
   <div class="tile"><span>Income all time</span><b>${cash(settings.currency, income.total)}</b></div>
@@ -430,4 +550,4 @@ function billing({ payments, income, settings, pending }) {
 </table></div>`, { pending });
 }
 
-module.exports = { messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

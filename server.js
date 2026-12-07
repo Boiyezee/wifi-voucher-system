@@ -16,6 +16,7 @@ const tenant = require('./tenant');
 const platform = require('./platform');
 const OV = require('./ownerviews');
 const LV = require('./landingviews');
+const backup = require('./backup');
 const SV = require('./staffviews');
 const auth = require('./auth');
 const emails = require('./emails');
@@ -665,7 +666,21 @@ route('GET', '/admin/router/:rid/login.html', (req, res, { params }) => {
 const TONLY = { admin: true, clientOnly: true };
 const record = () => platform.get(tenant.slug());
 route('GET', '/admin/account', (req, res) => { const c = record();
-  send(res, 200, OV.account({ c: { ...c, effective: platform.effectiveStatus(c) }, plan: platform.planById(c.plan), plans: platform.plans(), settings: platform.settings(), flash: takeFlash(req, res) })); }, TONLY);
+  send(res, 200, OV.account({ c: { ...c, effective: platform.effectiveStatus(c) }, plan: platform.planById(c.plan), plans: platform.plans(), settings: platform.settings(),
+    pending: platform.pendingRenewal(c.id), history: platform.renewalsFor(c.id), periods: platform.RENEW_PERIODS, flash: takeFlash(req, res) })); }, TONLY);
+route('POST', '/admin/account/renew', async (req, res) => {
+  const c = record(), b = await readBody(req);
+  if (limited('renew:' + c.id, 8)) return redirect(res, '/admin/account#renew', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
+  const phone = normPhone(b.payer_phone);
+  try { platform.requestRenewal(c.id, { ...b, payer_phone: phone }); } catch (e) { failed('renew:' + c.id); return redirect(res, '/admin/account#renew', flashCookie('error', e.message)); }
+  const r = platform.pendingRenewal(c.id);
+  act(req, 'Sent renewal payment', `${r.months} month(s), ${r.amount}, MoMo ${r.txn}`);
+  redirect(res, '/admin/account#renew', flashCookie('ok', 'Payment details sent. Your site will be renewed as soon as we confirm the payment.'));
+}, TONLY);
+route('POST', '/admin/account/renew/cancel', (req, res) => {
+  platform.cancelRenewal(record().id); act(req, 'Cancelled renewal payment');
+  redirect(res, '/admin/account#renew', flashCookie('ok', 'Cancelled. You can send the payment details again.'));
+}, TONLY);
 route('POST', '/admin/account/password', async (req, res) => {
   const b = await readBody(req); const c = record();
   if (limited('pw:' + clientIp(req))) return redirect(res, '/admin/account', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
@@ -735,7 +750,10 @@ route('GET', '/owner', (req, res) => {
   }
   const soon = Date.now() + 7 * 86400e3;
   send(res, 200, OV.dashboard({ rows, income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(),
-    expiringSoon: clients.filter(c => c.effective === 'active' && c.expires_at && Date.parse(c.expires_at) < soon).length, flash: ownerFlash(req, res), host: hostLabel(req) }));
+    expiringSoon: clients.filter(c => c.effective === 'active' && c.expires_at && Date.parse(c.expires_at) < soon).length, flash: ownerFlash(req, res), host: hostLabel(req),
+    renewals: platform.pendingRenewals(),
+    due: clients.filter(c => c.status === 'active' && c.expires_at && Date.parse(c.expires_at) < soon && Date.parse(c.expires_at) > Date.now() - 30 * 86400e3)
+      .sort((a, b) => a.expires_at.localeCompare(b.expires_at)) }));
 }, O);
 route('GET', '/owner/clients/:id', (req, res, { params }) => {
   const c = platform.list().find(x => x.id === Number(params.id));
@@ -801,7 +819,28 @@ route('POST', '/owner/messages/:id/:action', (req, res, { params }) => {
   if (action === 'delete') platform.deleteMessage(id); else platform.setMessageStatus(id, action === 'done' ? 'done' : 'new');
   redirect(res, '/owner/messages', flashCookie('ok', action === 'delete' ? 'Message deleted.' : action === 'done' ? 'Marked as handled.' : 'Marked as new.'));
 }, O);
-route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount() })), O);
+route('POST', '/owner/renewals/:id/:action', async (req, res, { params }) => {
+  const b = await readBody(req), back = String(b.back || '/owner').startsWith('/owner') ? String(b.back || '/owner') : '/owner';
+  try {
+    const r = platform.decideRenewal(params.id, params.action === 'approve', b.note);
+    const c = platform.getById(r.client_id); if (c) brand.forget(c.slug);
+    redirect(res, back, flashCookie('ok', params.action === 'approve' ? `Payment confirmed. ${c ? c.business : 'The site'} is renewed for ${r.months} month${r.months > 1 ? 's' : ''}.` : 'Payment rejected.'));
+  } catch (e) { redirect(res, back, flashCookie('error', e.message)); }
+}, O);
+// Backup and restore of everything
+route('GET', '/owner/backup', (req, res) => send(res, 200, OV.backupPage({ flash: ownerFlash(req, res), pending: platform.pendingCount(), clients: platform.list().length })), O);
+route('GET', '/owner/backup/download', (req, res) => {
+  const buf = backup.create(), stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  send(res, 200, buf, 'application/gzip', { 'Content-Disposition': `attachment; filename="bluehub-backup-${stamp}.json.gz"`, 'Cache-Control': 'no-store' });
+}, O);
+route('POST', '/owner/backup/restore', async (req, res) => {
+  const chunks = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > 150e6) return json(res, 413, { ok: false, error: 'That file is too large.' }); chunks.push(c); }
+  try { const r = backup.restore(Buffer.concat(chunks)); brand.forgetAll(); radiusSites.at = 0;
+    json(res, 200, { ok: true, msg: `Restored the backup from ${new Date(r.created_at).toUTCString().slice(5, 22)}: ${r.clients} client${r.clients === 1 ? '' : 's'}, ${r.sites} client site${r.sites === 1 ? '' : 's'} with data.` });
+  } catch (e) { console.error(e); json(res, 400, { ok: false, error: e.message }); }
+}, O);
+route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals: platform.pendingRenewals() })), O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
   email: { status: mailer.status(), log: platform.emailLog(30) } })), O);
 route('POST', '/owner/emails', async (req, res) => {
@@ -850,7 +889,10 @@ async function dispatch(req, res, url, pathname) {
   // A client site that isn't live (awaiting approval, suspended, expired) shows a notice instead. You (the owner) can still look in.
   if (!t.main) {
     const status = platform.effectiveStatus(t.record);
-    if (status !== 'active' && !isOwner(req) && !pathname.startsWith('/brand/') && pathname !== '/healthz')
+    // An expired client can still sign in to their Account page and renew
+    const renewPath = status === 'expired' && /^\/admin\/(login|logout|account)(\/|$)/.test(pathname);
+    if (status === 'expired' && !renewPath && !isOwner(req) && pathname.startsWith('/admin') && req.method === 'GET' && isAdmin(req)) return redirect(res, '/admin/account');
+    if (status !== 'active' && !renewPath && !isOwner(req) && !pathname.startsWith('/brand/') && pathname !== '/healthz')
       return send(res, pathname.startsWith('/api/') ? 403 : 503, pathname.startsWith('/api/') ? JSON.stringify({ ok: false, error: 'Site not active' }) : OV.unavailable({ c: t.record, status, adminPath: pathname.startsWith('/admin'), settings: platform.settings() }),
         pathname.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
   }

@@ -192,6 +192,41 @@ await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: '2020-
 ok('expired site shows notice', (await req('/greenwave/')).status === 503);
 ok('expired: admin told to renew', (await req('/greenwave/admin/login')).text.includes('Subscription ended'));
 ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { headers: { 'x-api-key': 'x' } })).status === 403);
+// ---- expired client renews by MoMo ----
+{ await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10) }, j: own });
+  r = await req('/greenwave/admin'); ok('expired: admin notice offers sign-in to renew', r.status === 503 && r.text.includes('Sign in to renew'));
+  const ex = jar(); r = await req('/greenwave/admin/login', { method: 'POST', body: { password: 'greenpass1' }, j: ex }); ok('expired client can still sign in', r.status === 303);
+  r = await req('/greenwave/admin', { j: ex }); ok('expired admin sent to Account', r.status === 303 && r.loc === '/greenwave/admin/account');
+  ok('expired admin: other pages blocked', (await req('/greenwave/admin/vouchers', { j: ex })).loc === '/greenwave/admin/account');
+  r = await req('/greenwave/admin/account', { j: ex }); ok('account shows renew form', r.status === 200 && r.text.includes('Renew your plan') && r.text.includes('0555589512') && r.text.includes('Blue Hub'));
+  ok('expired banner shown', r.text.includes('Your plan ended on'));
+  r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '3', txn: '', payer_phone: '0881234567' }, j: ex }); ok('renew needs transaction ID', flash(r).includes('transaction ID'));
+  r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '3', txn: 'mp 8457 2910', payer_phone: '+231 88 123 4567' }, j: ex });
+  const rn = pdb().prepare("SELECT * FROM renewals WHERE txn = 'MP84572910'").get();
+  ok('renewal request saved', flash(r).includes('Payment details sent') && rn && rn.months === 3 && rn.days === 90 && rn.amount === 9000 && rn.payer_phone === '0881234567' && rn.status === 'pending');
+  ok('second request refused while waiting', flash(await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'basic', months: '1', txn: 'ABC12345', payer_phone: '0881234567' }, j: ex })).includes('already have a payment'));
+  ok('account shows waiting', (await req('/greenwave/admin/account', { j: ex })).text.includes('Waiting for confirmation'));
+  r = await req('/owner', { j: own }); ok('owner sees payment to confirm', r.text.includes('Payments to confirm') && r.text.includes('MP84572910') && r.text.includes('change from'));
+  ok('billing badge counts it', /Billing<span class="nav-count"[^>]*>1</.test(r.text));
+  ok('due list offers WhatsApp reminder', r.text.includes('Due for renewal') && r.text.includes('wa.me/231771234567') && r.text.includes('admin%2Faccount'));
+  r = await req(`/owner/renewals/${rn.id}/reject`, { method: 'POST', body: { note: 'Not received', back: '/owner/billing' }, j: own }); ok('reject works', r.loc === '/owner/billing' && pdb().prepare('SELECT status FROM renewals WHERE id=?').get(rn.id).status === 'rejected');
+  ok('client sees rejection reason', (await req('/greenwave/admin/account', { j: ex })).text.includes('Not received'));
+  await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '3', txn: 'MP84572910', payer_phone: '0881234567' }, j: ex });
+  const rn2 = pdb().prepare("SELECT * FROM renewals WHERE txn = 'MP84572910' AND status = 'pending'").get(); ok('rejected transaction ID can be sent again', !!rn2);
+  await req('/greenwave/admin/account/renew/cancel', { method: 'POST', j: ex }); ok('cancel removes request', !pdb().prepare("SELECT 1 FROM renewals WHERE status = 'pending'").get());
+  await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '3', txn: 'MP84572910', payer_phone: '0881234567' }, j: ex });
+  const rn3 = pdb().prepare("SELECT * FROM renewals WHERE status = 'pending'").get();
+  r = await req(`/owner/renewals/${rn3.id}/approve`, { method: 'POST', j: own });
+  const cl = pdb().prepare('SELECT * FROM clients WHERE id = ?').get(cid);
+  ok('confirm renews site and changes plan', flash(r).includes('renewed for 3 months') && cl.plan === 'standard' && Math.round((Date.parse(cl.expires_at) - Date.now()) / 86400e3) === 90 && (await req('/greenwave/')).status === 200);
+  ok('confirmed payment recorded in billing', !!pdb().prepare("SELECT 1 FROM client_payments WHERE client_id = ? AND amount = 9000 AND note LIKE 'MoMo MP84572910%'").get(cid));
+  ok('confirm twice refused', flash(await req(`/owner/renewals/${rn3.id}/approve`, { method: 'POST', j: own })).includes('already handled'));
+  ok('used transaction ID refused', flash(await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', txn: 'MP84572910', payer_phone: '0881234567' }, j: ex })).includes('already been used'));
+  ok('no banner when far from expiry', !(await req('/greenwave/admin', { j: ex })).text.includes('renew-banner'));
+  await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10) }, j: own });
+  r = await req('/greenwave/admin', { j: ex }); ok('banner 7 days before end', r.text.includes('renew-banner') && r.text.includes('days left') && r.text.includes('/greenwave/admin/account#renew'));
+  await req(`/owner/clients/${cid}/plan`, { method: 'POST', body: { plan: 'basic' }, j: own });
+  await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: '2020-01-01' }, j: own }); }
 await req(`/owner/clients/${cid}/payment`, { method: 'POST', body: { amount: '1500', days: '30' }, j: own });
 ok('payment brings expired site back', (await req('/greenwave/')).status === 200);
 await req(`/owner/clients/${cid}/suspend`, { method: 'POST', j: own });
@@ -211,6 +246,26 @@ ok('owner password reset works', (await req('/greenwave/admin/login', { method: 
 r = await req('/owner/plans', { method: 'POST', body: { basic_name: 'Starter', basic_price: '1000', basic_custom_colours: '1', standard_price: '3000', pro_price: '5000' }, j: own });
 ok('plans saved', flash(r).includes('Plans saved') && (await req('/signup')).text.includes('Starter'));
 r = await req('/owner/settings', { method: 'POST', body: { currency: 'USD', trial_days: '7', contact_local: '0880220132', contact_intl: '231880220132' }, j: own }); ok('settings saved', (await req('/signup')).text.includes('First 7 days free'));
+// ---- backup & restore ----
+{ ok('backup needs owner', (await req('/owner/backup/download')).status === 303);
+  ok('backup page', (await req('/owner/backup', { j: own })).text.includes('Download backup'));
+  const br = await fetch(B + '/owner/backup/download', { headers: { cookie: Object.entries(own.c).map(([k, v]) => k + '=' + v).join('; ') } });
+  const bk = Buffer.from(await br.arrayBuffer());
+  ok('backup downloads as gzip', br.status === 200 && bk[0] === 0x1f && bk[1] === 0x8b && /bluehub-backup-.*\.json\.gz/.test(br.headers.get('content-disposition')));
+  const before = pdb().prepare('SELECT COUNT(*) n FROM clients').get().n;
+  const gwVouchers = new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')).prepare('SELECT COUNT(*) n FROM vouchers').get().n;
+  // change things after the backup
+  await req(`/owner/clients/${cid}/notes`, { method: 'POST', body: { notes: 'AFTER BACKUP' }, j: own });
+  await req('/contact', { method: 'POST', body: { name: 'After Backup', phone: '0886000000', message: 'made after the backup' } });
+  const post = (body, ct = 'application/octet-stream') => fetch(B + '/owner/backup/restore', { method: 'POST', body, headers: { 'content-type': ct, cookie: Object.entries(own.c).map(([k, v]) => k + '=' + v).join('; ') } }).then(r => r.json().then(j => ({ status: r.status, j })));
+  let rr = await post(Buffer.from('not a backup')); ok('restore refuses other files', rr.status === 400 && rr.j.error.includes('not a Blue Hub backup'));
+  ok('restore needs owner', (await fetch(B + '/owner/backup/restore', { method: 'POST', body: bk, redirect: 'manual' })).status === 303);
+  rr = await post(bk); ok('restore works', rr.status === 200 && rr.j.ok && rr.j.msg.includes('Restored'), JSON.stringify(rr.j));
+  ok('restore brings back old state', pdb().prepare('SELECT COUNT(*) n FROM clients').get().n === before && pdb().prepare('SELECT notes FROM clients WHERE id=?').get(cid).notes !== 'AFTER BACKUP'
+    && !pdb().prepare("SELECT 1 FROM contact_messages WHERE name='After Backup'").get());
+  ok('client site data restored', new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')).prepare('SELECT COUNT(*) n FROM vouchers').get().n === gwVouchers && (await req('/greenwave/')).status === 200);
+  ok('still signed in after restore', (await req('/owner', { j: own })).status === 200);
+  ok('Blue Hub admin works after restore', (await req('/admin', { j: bh })).status === 200); }
 r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'wrong' }, j: own }); ok('delete needs typed name', flash(r).includes('to confirm'));
 r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'greenwave' }, j: own });
 ok('delete works', r.loc === '/owner' && (await req('/greenwave/')).status === 404 && !fs.existsSync(path.join(DIR, 'tenants', 'greenwave.db')));

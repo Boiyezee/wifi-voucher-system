@@ -219,7 +219,8 @@ function decorate(v) {
 }
 
 const api = {
-  db, DATA_DIR, closeTenant, deleteTenantData,
+  db, DATA_DIR, TENANT_DIR, closeTenant, deleteTenantData,
+  mainConn, tenantConn: (slug, record) => connFor({ slug, main: false, record }),
   normalizeCode,
 
   listPlans(all = false) {

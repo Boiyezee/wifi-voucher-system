@@ -175,9 +175,10 @@ function resetSettings() {
 }
 
 function refresh() { return load(); }
+const forgetAll = () => cache.clear();
 const forget = slug => cache.delete(slug);       // after a client's details or plan change
 
-module.exports = {
+module.exports = { forgetAll,
   get, refresh, forget, defaultsFor, themedCss, getAsset, saveLogoSet, saveBackground, resetImages, hasCustom,
   saveSettings, resetSettings, checkColours, contrast, ENV_DEFAULTS, ASSETS,
   url: name => `/brand/${name}?v=${get().assetsVersion}`,

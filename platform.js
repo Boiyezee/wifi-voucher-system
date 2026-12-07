@@ -33,6 +33,20 @@ CREATE TABLE IF NOT EXISTS client_payments (
   note TEXT,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS renewals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  plan TEXT NOT NULL,
+  months INTEGER NOT NULL,
+  days INTEGER NOT NULL,
+  amount REAL NOT NULL,
+  txn TEXT NOT NULL,
+  payer_phone TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  note TEXT,
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
 CREATE TABLE IF NOT EXISTS contact_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -66,6 +80,9 @@ const DEFAULT_SETTINGS = {
   contact_local: process.env.CONTACT_PHONE || '0555589512',
   contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
   trial_days: '14',
+  // where clients send their monthly payment
+  momo_number: process.env.BILLING_MOMO_NUMBER || '0555589512',
+  momo_name: process.env.BILLING_MOMO_NAME || 'Blue Hub',
   // email notifications
   notify_emails: process.env.OWNER_EMAIL || '',
   email_owner_signup: '1',
@@ -84,13 +101,15 @@ const { hashPassword, checkPassword } = require('./auth');
 // The call number changed from 0880220132 (that one is WhatsApp only)
 try { pdb.prepare("UPDATE psettings SET value = '0555589512' WHERE key = 'contact_local' AND value = '0880220132'").run(); } catch {}
 function settings() { const out = { ...DEFAULT_SETTINGS }; for (const r of pdb.prepare('SELECT key, value FROM psettings').all()) if (r.key !== 'plans') out[r.key] = r.value; return out; }
-function saveSettings({ currency, contact_local, contact_intl, trial_days }) {
+function saveSettings({ currency, contact_local, contact_intl, trial_days, momo_number, momo_name }) {
   currency = String(currency || '').trim().toUpperCase();
   if (!/^[A-Z$]{1,5}$/.test(currency)) throw new Error('Currency should be a short code like LRD or USD.');
   const days = parseInt(trial_days, 10); if (!(days >= 0 && days <= 90)) throw new Error('Free trial must be 0–90 days.');
   const intl = String(contact_intl || '').replace(/\D/g, '');
   if (intl && !/^\d{8,15}$/.test(intl)) throw new Error('International number should be digits with country code, e.g. 231880220132.');
   setS('currency', currency); setS('contact_local', String(contact_local || '').trim().slice(0, 20)); setS('contact_intl', intl); setS('trial_days', days);
+  if (momo_number !== undefined) { const n = String(momo_number || '').replace(/\D/g, ''); if (n && !/^0\d{8,9}$/.test(n)) throw new Error('MoMo number should look like 0555589512.'); setS('momo_number', n); }
+  if (momo_name !== undefined) setS('momo_name', String(momo_name || '').trim().slice(0, 40));
 }
 const EMAIL_TOGGLES = ['email_owner_signup', 'email_client_received', 'email_client_approved', 'email_client_rejected'];
 function saveEmailSettings(b) {
@@ -199,6 +218,38 @@ function setPassword(id, pw) {
 function setNotes(id, notes) { pdb.prepare('UPDATE clients SET notes = ? WHERE id = ?').run(String(notes || '').slice(0, 1000), id); }
 function remove(id) { pdb.prepare('DELETE FROM client_payments WHERE client_id = ?').run(id); pdb.prepare('DELETE FROM clients WHERE id = ?').run(id); }
 
+// ---------- clients renewing by mobile money ----------
+const RENEW_PERIODS = [[1, 30], [3, 90], [6, 180], [12, 365]];
+function requestRenewal(clientId, { plan, months, txn, payer_phone }) {
+  const c = getById(clientId); if (!c) throw new Error('Client not found.');
+  if (pendingRenewal(clientId)) throw new Error('You already have a payment waiting for confirmation.');
+  const p = plans().find(x => x.id === plan) || planById(c.plan);
+  const period = RENEW_PERIODS.find(([m]) => m === parseInt(months, 10)); if (!period) throw new Error('Choose how many months to pay for.');
+  txn = String(txn || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9.\-]{4,40}$/.test(txn)) throw new Error('Enter the transaction ID from your MoMo message.');
+  if (pdb.prepare("SELECT 1 FROM renewals WHERE txn = ? AND status != 'rejected'").get(txn)) throw new Error('That transaction ID has already been used.');
+  if (!payer_phone) throw new Error('Enter the mobile number you paid from, e.g. 0881234567.');
+  const amount = Number(p.price) * period[0];
+  const r = pdb.prepare('INSERT INTO renewals (client_id, plan, months, days, amount, txn, payer_phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(clientId, p.id, period[0], period[1], amount, txn, payer_phone, nowIso());
+  return Number(r.lastInsertRowid);
+}
+const pendingRenewal = clientId => pdb.prepare("SELECT * FROM renewals WHERE client_id = ? AND status = 'pending' ORDER BY id DESC").get(clientId) || null;
+const renewalsFor = clientId => pdb.prepare('SELECT * FROM renewals WHERE client_id = ? ORDER BY id DESC LIMIT 20').all(clientId);
+const pendingRenewals = () => pdb.prepare("SELECT r.*, c.business, c.slug, c.phone, c.plan AS current_plan FROM renewals r JOIN clients c ON c.id = r.client_id WHERE r.status = 'pending' ORDER BY r.id").all();
+const pendingRenewalCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM renewals WHERE status = 'pending'").get().n;
+function cancelRenewal(clientId) { pdb.prepare("DELETE FROM renewals WHERE client_id = ? AND status = 'pending'").run(clientId); }
+function decideRenewal(id, approve, note) {
+  const r = pdb.prepare("SELECT * FROM renewals WHERE id = ? AND status = 'pending'").get(Number(id)); if (!r) throw new Error('That payment was already handled.');
+  if (approve) {
+    const c = getById(r.client_id); if (!c) throw new Error('Client not found.');
+    if (r.plan !== c.plan && planById(r.plan).id === r.plan) setPlan(c.id, r.plan);
+    recordPayment(c.id, { amount: r.amount, days: r.days, note: `MoMo ${r.txn} from ${r.payer_phone}` });
+  }
+  pdb.prepare('UPDATE renewals SET status = ?, note = ?, decided_at = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', String(note || '').trim().slice(0, 200) || null, nowIso(), r.id);
+  return r;
+}
+
 // ---------- messages from the public contact page ----------
 const TOPICS = { start: 'Getting a voucher site', pricing: 'Plans & pricing', router: 'Router setup', support: 'Help with my site', other: 'Something else' };
 function addMessage({ name, business, phone, email, topic, message }) {
@@ -217,6 +268,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

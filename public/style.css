@@ -682,7 +682,7 @@ a.sec-link:hover{border-color:var(--brand);color:var(--brand)}
 
 /* header: menu moves to its own row when the screen is too narrow for one line */
 .topbar nav a{white-space:nowrap}
-@media (max-width:1180px) and (min-width:701px){
+@media (max-width:1560px) and (min-width:701px){
   .topbar{grid-template-columns:1fr auto;row-gap:.55rem}
   .topbar nav{grid-column:1 / -1;grid-row:2;justify-self:center;flex-wrap:wrap;justify-content:center;border-radius:22px}
 }
@@ -726,7 +726,7 @@ body.admin{background:radial-gradient(800px 380px at 100% -8%,rgba(255,204,0,.22
 .topbar .logo span{opacity:.65}
 .logout-btn{background:#fff;color:#020560;border:0;box-shadow:none}
 .logout-btn:hover{background:#ffcc00;border:0}
-@media (max-width:1180px){.topbar{border-radius:30px}}
+@media (max-width:1560px){.topbar{border-radius:30px}}
 @media (max-width:700px){.topbar{border-radius:26px}}
 
 /* cards & summary tiles */
@@ -1173,3 +1173,39 @@ body.lp .lp-foot-gap + .lp-foot{border-radius:36px 36px 0 0;border-top:0}
 .msg-actions .btn{display:inline-flex;align-items:center;justify-content:center;height:42px;min-height:0;padding:0 1.1rem;line-height:1;box-sizing:border-box;margin:0}
 .msg-actions form{display:flex}.msg-actions .btn.reject{margin:0 !important}
 .msg .msg-actions form{margin:0 !important}
+
+/* ---------- renewals, reminders, backup ---------- */
+.renew-banner{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;background:#fff7d1;border:1.5px solid #ffcc00;color:#020560;border-radius:20px;padding:.75rem .8rem .75rem 1.1rem;margin:0 0 1.1rem;font-weight:600}
+.renew-banner.is-wait{background:#eef0fb;border-color:#d5d8ef}
+.renew-banner .btn{white-space:nowrap}
+.renew-panel{border:2px solid #ffcc00;margin-bottom:1.2rem}
+.renew-panel h2,.due-panel h2{display:flex;align-items:center;gap:.5rem;margin-top:0}
+.renew-list,.due-list{display:grid;gap:.7rem;margin-top:.8rem}
+.renew-item{display:grid;grid-template-columns:1.3fr 1.2fr auto;gap:1rem;align-items:center;background:#f6f7fc;border-radius:18px;padding:.9rem 1rem}
+.renew-main{display:flex;flex-direction:column;gap:.15rem}.renew-main a{color:#020560}
+.renew-amt{font-size:1.3rem;font-weight:800;color:#020560}
+.renew-dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .7rem;margin:0;font-size:.88rem}.renew-dl dt{color:var(--muted)}.renew-dl dd{margin:0}
+.renew-actions{display:flex;gap:.5rem;align-items:flex-start;flex-wrap:wrap}.renew-actions form{margin:0}
+.renew-actions details summary{list-style:none;cursor:pointer}.renew-actions details summary::-webkit-details-marker{display:none}
+.renew-actions details[open]{flex-basis:100%}.renew-actions details .stack{margin-top:.6rem;max-width:320px}
+.renew-actions .btn.approve{width:auto}
+.due-panel{margin-bottom:1.2rem}
+.due-item{display:grid;grid-template-columns:1fr auto auto;gap:.8rem;align-items:center;background:#f6f7fc;border-radius:18px;padding:.75rem 1rem}
+.due-item small{display:block;color:var(--muted)}.due-item a{color:#020560}
+.due-actions{display:flex;gap:.5rem;flex-wrap:wrap}.due-actions .btn{padding:.5rem 1rem}
+.renew-steps{margin:.2rem 0 .4rem;padding-left:1.2rem;line-height:1.55}.renew-steps li{margin:.25rem 0}
+.renew-total{color:#020560;background:#ffcc00;border-radius:8px;padding:0 .35rem}
+.renew-wait p{line-height:1.55}
+.renew-hist{margin-top:1rem}.renew-hist summary{cursor:pointer;font-weight:700;color:#020560}
+.renew-hist ul{list-style:none;padding:0;margin:.6rem 0 0;display:grid;gap:.4rem}
+.renew-hist li{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;font-size:.9rem;border-bottom:1px solid var(--line);padding-bottom:.4rem}
+.renew-hist li small{flex-basis:100%;color:var(--muted)}
+.ok-text{color:#15803d;font-weight:700}.bad-text{color:#b91c1c;font-weight:700}
+label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.check input{width:auto;margin:0}
+@media (max-width:760px){
+  .renew-item,.due-item{grid-template-columns:1fr}
+  .renew-banner .btn{width:100%}
+  .due-actions .btn{flex:1}
+}
+.auth-notice{background:rgba(255,204,0,.14);border:1.5px solid #ffcc00;color:#fff;border-radius:14px;padding:.7rem .9rem;margin:0 0 1rem;font-size:.9rem;line-height:1.45}.auth-notice b{color:#ffcc00}
+.stack label.check,.card label.check{display:flex !important;flex-direction:row !important;align-items:center;justify-content:flex-start;text-align:left;gap:.55rem;color:var(--ink)}.stack label.check input{width:1.1rem !important;height:1.1rem;flex:none;margin:0}
