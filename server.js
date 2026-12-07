@@ -379,7 +379,40 @@ route('POST', '/admin/logout', (req, res) => redirect(res, '/admin/login', { 'Se
 // Admin pages
 const A = { admin: true }, C = { admin: true, cashier: true };
 route('GET', '/admin', (req, res) => { const u = tenant.ctx().user;
-  send(res, 200, V.dashboard({ stats: db.stats(), plans: db.listPlans(), flash: takeFlash(req, res), mine: u.role === 'cashier' ? db.countBatchesBy(u.actor, new Date().toISOString().slice(0, 10) + 'T00:00:00') : 0 })); }, C);
+  send(res, 200, V.dashboard({ stats: db.stats(), plans: db.listPlans(), flash: takeFlash(req, res), mine: u.role === 'cashier' ? db.countBatchesBy(u.actor, new Date().toISOString().slice(0, 10) + 'T00:00:00') : 0,
+    setup: u.role === 'cashier' ? null : setupSteps() })); }, C);
+// First-day checklist on the admin dashboard. Each step ticks itself when the thing is done.
+function setupSteps() {
+  const s = db.getSettings(); if (s.setup_hidden === '1') return null;
+  const did = (...actions) => !!db.db.prepare(`SELECT 1 FROM activity WHERE action IN (${actions.map(() => '?').join(',')}) LIMIT 1`).get(...actions);
+  const steps = [
+    { key: 'plans', title: 'Set your prices', text: 'Check the plans your customers can buy, or add the usual ones in one click.', href: '/admin/plans', done: did('Added plan', 'Added usual plans', 'Changed plan price', 'Changed plan limits', 'Hid plan') },
+    { key: 'brand', title: 'Add your name and logo', text: 'Customers see your business name, logo and colours on the sign-in page.', href: '/admin/branding', done: did('Changed branding', 'Changed logo', 'Changed background') || brand.hasCustom('logo.png') },
+    { key: 'router', title: 'Connect your router', text: 'Follow the step-by-step setup so customers can sign in with a voucher.', href: '/admin/router', done: db.listRouters().some(r => r.last_seen_at || r.sync_at) },
+    { key: 'sell', title: 'Sell your first voucher', text: 'Use Quick sell at the counter, or print a sheet of vouchers.', href: '/admin/sell', done: db.listBatches().length > 0 },
+  ];
+  if (tenant.has('mobile_money')) steps.push({ key: 'momo', title: 'Take mobile money', text: 'Let customers pay with MTN MoMo or Orange Money from their phone.', href: '/admin/payments', done: s.mtn_enabled === '1' || s.orange_enabled === '1' });
+  return steps;
+}
+route('POST', '/admin/setup/hide', (req, res) => { db.setSettings({ setup_hidden: '1' }); redirect(res, '/admin', flashCookie('ok', 'Checklist hidden. Everything is still under the menu at the top.')); }, A);
+// Quick sell: one tap makes one voucher, marks it sold and shows it ready to print
+route('GET', '/admin/sell', (req, res) => send(res, 200, V.quickSell({ plans: db.listPlans(), recent: db.listBatches().filter(b => b.note === QUICK_NOTE).slice(0, 8), flash: takeFlash(req, res) })), C);
+const QUICK_NOTE = 'Quick sell';
+route('POST', '/admin/sell', async (req, res) => {
+  const b = await readBody(req); const plan = db.getPlan(Number(b.plan_id));
+  if (!plan || !plan.active) return redirect(res, '/admin/sell', flashCookie('error', 'Pick a plan to sell.'));
+  const id = db.generateBatch(plan.id, 1, QUICK_NOTE, actor());
+  const v = db.listVouchers({ batch: id, limit: 1 })[0]; db.markSold(v.id);
+  db.db.prepare('UPDATE vouchers SET sale_price = ? WHERE id = ?').run(plan.price, v.id);   // keeps today's price if the plan price changes later
+  act(req, 'Sold voucher', `${v.code} · ${plan.name} · ${plan.price}`);
+  redirect(res, `/admin/sell/${id}`);
+}, C);
+route('GET', '/admin/sell/:id', (req, res, { params }) => {
+  const batch = db.listBatches().find(b => b.id === Number(params.id));
+  if (!batch) return redirect(res, '/admin/sell');
+  const v = db.listVouchers({ batch: batch.id, limit: 1 })[0];
+  send(res, 200, V.soldTicket({ v, portalUrl: tenant.ctx().main ? PORTAL_URL : hostLabel(req) + tenant.base() }));
+}, C);
 route('GET', '/admin/vouchers', (req, res, { query }) => {
   const filters = { q: query.q, status: query.status, batch: query.batch };
   send(res, 200, V.vouchers({ rows: db.listVouchers(filters), filters, flash: takeFlash(req, res) }));
@@ -485,6 +518,21 @@ route('POST', '/admin/plans', async (req, res) => {
   act(req, 'Added plan', `${b.name.trim()} · ${Number(b.price)}`);
   redirect(res, '/admin/plans', flashCookie('ok', `Plan "${b.name}" added.`));
 }, A);
+// The plans most hotspots sell. Ones whose length the site already has are skipped.
+const USUAL_PLANS = [
+  { name: '1 Hour', duration_minutes: 60, price: 25, down_kbps: 3000, up_kbps: 1000 },
+  { name: '1 Day', duration_minutes: 1440, price: 100, down_kbps: 5000, up_kbps: 2000 },
+  { name: '1 Week', duration_minutes: 10080, price: 500, down_kbps: 5000, up_kbps: 2000 },
+  { name: '1 Month', duration_minutes: 43200, price: 1500, down_kbps: 10000, up_kbps: 3000 },
+];
+route('POST', '/admin/plans/usual', (req, res) => {
+  const have = new Set(db.listPlans(true).map(p => p.duration_minutes));
+  const add = USUAL_PLANS.filter(p => !have.has(p.duration_minutes));
+  for (const p of add) db.createPlan(p);
+  if (!add.length) return redirect(res, '/admin/plans', flashCookie('ok', 'You already have 1 hour, 1 day, 1 week and 1 month plans.'));
+  act(req, 'Added usual plans', add.map(p => p.name).join(', '));
+  redirect(res, '/admin/plans', flashCookie('ok', `Added ${add.map(p => p.name).join(', ')}. Change any price with "Edit" next to the plan.`));
+}, A);
 // Speed and data limits: Mbps and MB/GB in the form, kbps and MB in the database
 function planLimits(b) {
   const mbps = x => { const n = Number(x); return n > 0 && n <= 10000 ? Math.round(n * 1000) : null; };
@@ -493,9 +541,14 @@ function planLimits(b) {
 }
 route('POST', '/admin/plans/:id/limits', async (req, res, { params }) => {
   const p = db.getPlan(Number(params.id)); if (!p) return redirect(res, '/admin/plans');
-  const lim = planLimits(await readBody(req)); db.setPlanLimits(p.id, lim);
+  const b = await readBody(req); const lim = planLimits(b); db.setPlanLimits(p.id, lim);
+  if (b.price !== undefined && b.price !== '') {
+    const price = Number(b.price);
+    if (!(price >= 0) || price > 1e7) return redirect(res, '/admin/plans', flashCookie('error', 'Check the price.'));
+    if (price !== p.price) { db.setPlanPrice(p.id, price); act(req, 'Changed plan price', `${p.name}: ${p.price} → ${price}`); }
+  }
   act(req, 'Changed plan limits', `${p.name}: ${V.fmtLimits(lim) || 'no limits'}`);
-  redirect(res, '/admin/plans', flashCookie('ok', `Limits for "${p.name}" saved. New connections get them straight away.`));
+  redirect(res, '/admin/plans', flashCookie('ok', `"${p.name}" saved. New sales and connections use it straight away.`));
 }, A);
 route('POST', '/admin/plans/:id/toggle', (req, res, { params }) => { db.togglePlan(Number(params.id)); const pl = db.getPlan(Number(params.id)); if (pl) act(req, pl.active ? 'Showed plan' : 'Hid plan', pl.name); redirect(res, '/admin/plans'); }, A);
 route('GET', '/admin/export.csv', (req, res, { query }) => {

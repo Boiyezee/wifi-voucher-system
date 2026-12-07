@@ -208,5 +208,53 @@ await req('/admin/branding/reset', { method: 'POST', j: adm });
 r = await req('/'); ok('reset: Blue Hub back', r.text.includes('Blue Hub') && r.text.includes('LRD') && r.text.includes('wa.me/231880220132'));
 const css2 = (await req('/static/style.css')).text; const nov = c => c.replace(/\?v=\w+/g, ''); ok('reset: css identical to default (apart from cache version)', nov(css2) === nov(css0));
 
+// ---------- quick sell, setup checklist, usual plans ----------
+r = await req('/admin', { j: adm });
+ok('dashboard shows quick sell buttons', r.text.includes('qs-btn') && r.text.includes('action="/admin/sell"'));
+ok('dashboard shows setup checklist', r.text.includes('Get your hotspot ready') && r.text.includes('Connect your router'));
+ok('nav has Sell', r.text.includes('href="/admin/sell"'));
+ok('GET /admin/sell 200', (await req('/admin/sell', { j: adm })).status === 200);
+ok('quick sell needs login', (await req('/admin/sell', { method: 'POST', body: { plan_id: '1' }, j: jar() })).loc === '/admin/login');
+const soldBefore = db.prepare('SELECT COUNT(*) n FROM vouchers WHERE sold = 1').get().n;
+r = await req('/admin/sell', { method: 'POST', body: { plan_id: '1' }, j: adm });
+ok('quick sell redirects to ticket', r.status === 303 && /^\/admin\/sell\/\d+$/.test(r.loc), r.loc);
+const qsBatch = Number((r.loc || '').split('/').pop());
+const qsV = db.prepare('SELECT v.*, p.price FROM vouchers v JOIN plans p ON p.id = v.plan_id WHERE batch_id = ?').all(qsBatch);
+ok('quick sell makes exactly one voucher', qsV.length === 1);
+ok('quick sell marks it sold with today\'s price', qsV[0] && qsV[0].sold === 1 && qsV[0].sold_at && qsV[0].sale_price === qsV[0].price);
+ok('sold count up by one', db.prepare('SELECT COUNT(*) n FROM vouchers WHERE sold = 1').get().n === soldBefore + 1);
+r = await req(`/admin/sell/${qsBatch}`, { j: adm });
+ok('ticket page shows code + print + sell another', r.status === 200 && r.text.includes(qsV[0].code) && r.text.includes('onclick="print()"') && r.text.includes('Sell another'));
+ok('sold voucher still redeemable', (await req('/redeem', { method: 'POST', json: { code: qsV[0].code } })).status === 200);
+ok('quick sell logged', !!db.prepare("SELECT 1 FROM activity WHERE action = 'Sold voucher' AND detail LIKE ?").get(qsV[0].code + '%'));
+ok('ticket for unknown batch goes back', (await req('/admin/sell/999999', { j: adm })).loc === '/admin/sell');
+const xssActive = db.prepare('SELECT active FROM plans WHERE id=?').get(xssPlan).active; db.prepare('UPDATE plans SET active = 0 WHERE id = ?').run(xssPlan);
+r = await req('/admin/sell', { method: 'POST', body: { plan_id: String(xssPlan) }, j: adm });
+ok('hidden plan cannot be quick-sold', r.loc === '/admin/sell');
+db.prepare('UPDATE plans SET active = ? WHERE id = ?').run(xssActive, xssPlan);
+ok('bad plan cannot be quick-sold', (await req('/admin/sell', { method: 'POST', body: { plan_id: 'abc' }, j: adm })).loc === '/admin/sell');
+r = await req('/admin', { j: adm }); ok('checklist ticks "Sell your first voucher"', /class="done"[\s\S]{0,200}Sell your first voucher/.test(r.text));
+// usual plans
+const nPlans = db.prepare('SELECT COUNT(*) n FROM plans').get().n;
+r = await req('/admin/plans', { j: adm }); ok('plans page offers usual plans', r.text.includes('action="/admin/plans/usual"'));
+r = await req('/admin/plans/usual', { method: 'POST', j: adm }); ok('usual plans added', r.status === 303);
+const usual = db.prepare("SELECT * FROM plans WHERE name IN ('1 Hour','1 Day','1 Week','1 Month')").all();
+ok('usual plans skip lengths already sold', !usual.some(p => p.name === '1 Hour' || p.name === '1 Day') && db.prepare('SELECT COUNT(*) n FROM plans WHERE duration_minutes = 1440').get().n === 1, usual.map(p => p.name).join());
+ok('usual plans add the missing ones with speeds', usual.length === 2 && usual.every(p => p.down_kbps > 0 && p.up_kbps > 0));
+const nAfter = db.prepare('SELECT COUNT(*) n FROM plans').get().n;
+await req('/admin/plans/usual', { method: 'POST', j: adm });
+ok('usual plans twice adds nothing more', db.prepare('SELECT COUNT(*) n FROM plans').get().n === nAfter && nAfter > nPlans);
+// edit price
+const pw = db.prepare("SELECT * FROM plans WHERE name = '1 Week'").get();
+r = await req(`/admin/plans/${pw.id}/limits`, { method: 'POST', body: { price: '450', down_mbps: '4', up_mbps: '1', data_amount: '', data_unit: 'GB' }, j: adm });
+const pw2 = db.prepare('SELECT * FROM plans WHERE id = ?').get(pw.id);
+ok('price edit saved', pw2.price === 450 && pw2.down_kbps === 4000);
+r = await req(`/admin/plans/${pw.id}/limits`, { method: 'POST', body: { price: '-5' }, j: adm });
+ok('negative price refused', db.prepare('SELECT price FROM plans WHERE id = ?').get(pw.id).price === 450);
+ok('quick-sold voucher keeps old price', db.prepare('SELECT sale_price FROM vouchers WHERE id = ?').get(qsV[0].id).sale_price === qsV[0].price);
+r = await req('/admin', { j: adm }); ok('checklist ticks prices', /class="done"[\s\S]{0,200}Set your prices/.test(r.text));
+r = await req('/admin/setup/hide', { method: 'POST', j: adm }); ok('hide checklist', r.status === 303);
+r = await req('/admin', { j: adm }); ok('checklist gone after hide', !r.text.includes('Get your hotspot ready') && r.text.includes('qs-btn'));
+
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);

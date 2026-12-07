@@ -146,8 +146,8 @@ ${shareTags(title, share, admin)}
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${!admin && bodyClass !== 'auth' && bodyClass !== 'lp' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
 ${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>${isCashier() ? esc(tenant.ctx().user.name) + ' · Cashier' : 'Admin'}</span></a>
-<nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
-  : [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+<nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
+  : [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
 <form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${demoBar(admin)}
@@ -406,21 +406,76 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 </div>`, { bodyClass: 'auth' });
   },
 
-  dashboard({ stats, plans, flash, mine }) {
+  // Big one-tap buttons, one per plan
+  sellButtons(plans) {
+    if (!plans.length) return `<p class="muted">No plans to sell yet.${isCashier() ? ' Ask the admin to add one.' : ' <a href="/admin/plans">Add a plan</a>.'}</p>`;
+    return `<div class="qs-grid">${plans.map(p => `<form method="post" action="/admin/sell"><input type="hidden" name="plan_id" value="${p.id}">
+  <button class="qs-btn"><b>${esc(p.name)}</b><span>${money(p.price)}</span></button></form>`).join('')}</div>`;
+  },
+  setupCard(steps) {
+    if (!steps) return '';
+    const done = steps.filter(x => x.done).length; if (done === steps.length) return '';
+    const next = steps.find(x => !x.done);
+    return `<section class="card setup-card">
+  <div class="setup-head"><div><h2>Get your hotspot ready</h2><p class="muted">${done} of ${steps.length} done. Each step ticks itself when you finish it.</p></div>
+    <form method="post" action="/admin/setup/hide"><button class="link">Hide</button></form></div>
+  <div class="setup-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><i style="width:${(done / steps.length * 100).toFixed(0)}%"></i></div>
+  <ol class="setup-steps">${steps.map(x => `<li class="${x.done ? 'done' : x === next ? 'next' : ''}">
+    <span class="setup-tick" aria-hidden="true">${x.done ? '✓' : ''}</span>
+    <div><b>${esc(x.title)}</b>${x.done ? '<span class="sr-only"> (done)</span>' : `<small>${esc(x.text)}</small>`}</div>
+    ${x.done ? '' : `<a class="btn${x === next ? ' primary' : ''}" href="${x.href}">${x === next ? 'Start' : 'Open'}</a>`}</li>`).join('')}</ol>
+</section>`;
+  },
+
+  quickSell({ plans, recent, flash }) {
+    return layout('Sell', `
+<h1>Quick sell</h1>
+<p class="muted qs-lead">Tap what the customer is buying. The voucher is made, counted as sold, and ready to print or read out.</p>
+<section class="card">${views.sellButtons(plans)}</section>
+${recent.length ? `<section class="card table-card"><h2 class="qs-recent">Sold here recently</h2><table>
+<thead><tr><th>Plan</th><th>Sold by</th><th>When</th><th></th></tr></thead>
+<tbody>${recent.map(b => `<tr><td>${esc(b.plan_name)}</td><td class="small">${esc(views.actorLabel(b.created_by))}</td><td class="small">${fmtDate(b.created_at)}</td>
+<td class="actions"><a href="/admin/sell/${b.id}">Show code</a></td></tr>`).join('')}</tbody></table></section>` : ''}
+<p class="small muted">Need a sheet of codes for later? <a href="/admin/batches">Print a batch</a>.</p>`, { admin: true, flash });
+  },
+
+  soldTicket({ v, portalUrl }) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(v.code)} · ${esc(v.plan_name)}</title>
+<link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head><body class="print sold-page">
+<div class="sold-wrap">
+  <p class="no-print sold-ok">✓ Sold · ${esc(v.plan_name)} · ${money(v.sale_price ?? v.price)}</p>
+  <div class="ticket sold-ticket">
+    <div class="t-brand">${esc(brand.get().name)}</div>
+    <div class="t-plan">${esc(v.plan_name)} · ${money(v.sale_price ?? v.price)}</div>
+    <div class="t-code">${esc(v.code)}</div>
+    <div class="t-help">Connect to WiFi, open ${esc(portalUrl)} and enter the code. Valid ${fmtDuration(v.duration_minutes)} from first use · 1 device.</div>
+  </div>
+  <div class="no-print sold-actions">
+    <button class="btn primary" onclick="print()">Print</button>
+    <a class="btn" href="/admin/sell">Sell another</a>
+  </div>
+  <p class="no-print small muted">No printer? Read the code out or show this screen to the customer.</p>
+</div></body></html>`;
+  },
+
+  dashboard({ stats, plans, flash, mine, setup }) {
     if (isCashier()) return layout('Dashboard', `
 <h1>Hello, ${esc(tenant.ctx().user.name.split(' ')[0])}</h1>
+<section class="card qs-card"><h2>Quick sell</h2>${views.sellButtons(plans)}</section>
 <div class="tiles">
   <div class="tile"><span>Vouchers you made today</span><b>${mine || 0}</b></div>
   <div class="tile"><span>Payments to check</span><b>${views.pendingCount()}</b></div>
   <div class="tile"><span>Active now</span><b>${stats.active}</b></div>
   <div class="tile"><span>Unused stock</span><b>${stats.unused}</b></div>
 </div>
-<section class="card" style="max-width:560px"><h2>Generate vouchers</h2>${views.generateForm(plans)}</section>`, { admin: true, flash });
+<section class="card" style="max-width:560px"><h2>Print a batch</h2>${views.generateForm(plans)}</section>`, { admin: true, flash });
     const max = Math.max(1, ...stats.days.map(d => d.revenue));
     return layout('Dashboard', `
 <h1>Dashboard</h1>
+${views.setupCard(setup)}
+<section class="card qs-card"><h2>Quick sell</h2>${views.sellButtons(plans)}</section>
 <div class="tiles">
-  <div class="tile"><span>Revenue today</span><b>${money(stats.revenueToday)}</b><small>${stats.soldToday} vouchers</small></div>
+  <div class="tile"><span>Revenue today</span><b>${money(stats.revenueToday)}</b><small>${stats.soldToday} voucher${stats.soldToday === 1 ? "" : "s"}</small></div>
   <div class="tile"><span>Total revenue</span><b>${money(stats.revenue)}</b></div>
   <div class="tile"><span>Active now</span><b>${stats.active}</b></div>
   <div class="tile"><span>Unused stock</span><b>${stats.unused}</b></div>
@@ -432,7 +487,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     <div class="bars">${stats.days.map(d => `<div class="bar" title="${dayLabel(d.day, true)}: ${money(d.revenue)}"><i style="height:${(d.revenue / max * 100).toFixed(1)}%"></i><span><small>${dayLabel(d.day).split(' ')[0]}</small>${dayLabel(d.day).split(' ')[1]}</span></div>`).join('')}</div>
   </section>
   <section class="card">
-    <h2>Generate vouchers</h2>
+    <h2>Print a batch</h2>
     ${views.generateForm(plans)}
   </section>
 </div>`, { admin: true, flash });
@@ -494,13 +549,17 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <thead><tr><th>Name</th><th>Duration</th><th>Price</th><th>Speed &amp; data</th><th>Status</th><th></th></tr></thead>
 <tbody>${plans.map(p => `<tr><td>${esc(p.name)}</td><td>${fmtDuration(p.duration_minutes)}</td><td>${money(p.price)}</td>
 <td class="small">${fmtLimits(p) || '<span class="muted">No limits</span>'}
-  <details class="plan-limits"><summary>Edit limits</summary>
-  <form method="post" action="/admin/plans/${p.id}/limits" class="stack">${limitFields(p)}<button class="btn primary">Save limits</button></form></details></td>
+  <details class="plan-limits"><summary>Edit price &amp; limits</summary>
+  <form method="post" action="/admin/plans/${p.id}/limits" class="stack"><label>Price (${esc(brand.get().currency)})<input type="number" step="0.01" min="0" name="price" value="${p.price}" required></label>${limitFields(p)}<button class="btn primary">Save</button></form></details></td>
 <td>${p.active ? badge('active') : badge('revoked').replace('revoked', 'hidden')}</td>
 <td><form method="post" action="/admin/plans/${p.id}/toggle"><button class="link">${p.active ? 'Hide' : 'Show'}</button></form></td></tr>`).join('')}</tbody>
 </table>
 <p class="small muted plans-note">Speed and data limits are sent to MikroTik, UniFi and any router that signs customers in with RADIUS. For other routers, set the limits on the router itself.</p></div>
-<section class="card"><h2>Add plan</h2>
+<div class="plans-side">
+<section class="card usual-card"><h2>Add the usual plans</h2>
+<p class="small muted">One click adds 1 Hour (${money(25)}), 1 Day (${money(100)}), 1 Week (${money(500)}) and 1 Month (${money(1500)}) with sensible speeds. Any length you already sell is skipped, and you can change every price afterwards.</p>
+<form method="post" action="/admin/plans/usual"><button class="btn primary">Add the usual plans</button></form></section>
+<section class="card"><h2>Add your own plan</h2>
 <form method="post" action="/admin/plans" class="stack">
   <label>Name<input name="name" placeholder="e.g. 3 Hours" required></label>
   <label>Duration<span class="row"><input type="number" name="duration" min="1" value="3" required>
@@ -508,7 +567,7 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
   <label>Price (${brand.get().currency})<input type="number" step="0.01" min="0" name="price" required></label>
   ${limitFields({})}
   <button class="btn primary">Add plan</button>
-</form></section></div>`, { admin: true, flash });
+</form></section></div></div>`, { admin: true, flash });
   },
 
   print({ batch, rows, portalUrl, back = '/admin/batches' }) {

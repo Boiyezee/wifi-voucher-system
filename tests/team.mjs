@@ -43,7 +43,12 @@ r = await req('/admin/payments/settings', { method: 'POST', body: { mtn_enabled:
 r = await req('/admin/payments', { j: cj }); ok('cashier sees payments, not settings', r.status === 200 && !r.text.includes('Mobile money settings'));
 r = await req('/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '4' }, j: cj }); ok('cashier generates vouchers', r.loc?.startsWith('/admin/batches/'));
 const cb = db.prepare("SELECT * FROM batches ORDER BY id DESC LIMIT 1").get(); ok('batch records the cashier', cb.created_by === 'cashier:joe');
-ok('cashier made-today count', (await req('/admin', { j: cj })).text.match(/Vouchers you made today<\/span><b>(\d+)/)?.[1] === '4');
+r = await req('/admin', { j: cj }); ok('cashier dashboard has quick sell, no setup checklist', r.text.includes('qs-btn') && !r.text.includes('Get your hotspot ready'));
+r = await req('/admin/sell', { method: 'POST', body: { plan_id: '1' }, j: cj }); ok('cashier quick sells', /^\/admin\/sell\/\d+$/.test(r.loc || ''));
+ok('quick sale records the cashier', db.prepare("SELECT created_by FROM batches ORDER BY id DESC LIMIT 1").get().created_by === 'cashier:joe');
+ok('cashier cannot add usual plans', (await req('/admin/plans/usual', { method: 'POST', j: cj })).loc === '/admin' && !db.prepare("SELECT 1 FROM plans WHERE name='1 Month'").get());
+ok('cashier cannot hide checklist', (await req('/admin/setup/hide', { method: 'POST', j: cj })).loc === '/admin' && !db.prepare("SELECT 1 FROM settings WHERE key='setup_hidden' AND value='1'").get());
+ok('cashier made-today count', (await req('/admin', { j: cj })).text.match(/Vouchers you made today<\/span><b>(\d+)/)?.[1] === '5');
 ok('batches page shows who made it', (await req('/admin/batches', { j: adm })).text.includes('Cashier joe'));
 const vid = db.prepare('SELECT id FROM vouchers WHERE batch_id = ? LIMIT 1').get(cb.id).id;
 r = await req(`/admin/vouchers/${vid}/revoke`, { method: 'POST', j: cj }); ok('cashier cannot disable vouchers', flash(r).includes('Only the admin') && db.prepare('SELECT revoked FROM vouchers WHERE id=?').get(vid).revoked === 0);

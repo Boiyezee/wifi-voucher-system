@@ -243,6 +243,7 @@ const api = {
     return db.prepare('INSERT INTO plans (name, duration_minutes, price, data_limit_mb, down_kbps, up_kbps) VALUES (?, ?, ?, ?, ?, ?)')
       .run(name, duration_minutes, price, data_limit_mb || null, down_kbps || null, up_kbps || null);
   },
+  setPlanPrice(id, price) { db.prepare('UPDATE plans SET price = ? WHERE id = ?').run(price, id); },
   setPlanLimits(id, { data_limit_mb, down_kbps, up_kbps }) {
     db.prepare('UPDATE plans SET data_limit_mb = ?, down_kbps = ?, up_kbps = ? WHERE id = ?').run(data_limit_mb || null, down_kbps || null, up_kbps || null, id);
   },
