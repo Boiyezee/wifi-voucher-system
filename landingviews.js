@@ -83,7 +83,7 @@ ${lpNav('')}
   </div>
   <div class="lp-hero-art">
     <span class="lp-halo" aria-hidden="true"></span>
-    <img class="lp-mascot" src="/static/mascot.webp" width="560" height="970" alt="The Blue Hub mascot, smiling, in a blue sweater with the Blue Hub logo">
+    <img class="lp-mascot" src="/static/mascot.webp" width="560" height="1035" alt="The Blue Hub mascot, laughing, in a blue sweater with the Blue Hub logo">
     <div class="lp-float lp-float-a" aria-hidden="true"><span class="lp-float-ico">${svg('ticket', 18)}</span><div><b>Voucher sold</b><small>1 day · ${esc(cur)} 100</small></div></div>
     <div class="lp-float lp-float-b" aria-hidden="true"><span class="lp-float-ico">${svg('phone', 18)}</span><div><b>MoMo payment</b><small>Confirmed</small></div></div>
     <div class="lp-float lp-float-c" aria-hidden="true"><small>Sales this week</small><div class="lp-bars"><i style="height:40%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:80%"></i><i style="height:66%"></i><i style="height:92%"></i><i style="height:74%"></i></div></div>
@@ -198,7 +198,7 @@ ${lpNav('/business', 'Contact')}
     <h1>Let's talk about <span>your WiFi</span></h1>
     <p class="lp-lead">Questions about plans, routers or your site? Send us a message, call or WhatsApp us. We reply to every message.</p>
   </div>
-  <div class="lp-contact-art"><span class="lp-halo" aria-hidden="true"></span><img class="lp-mascot" src="/static/mascot.webp" width="560" height="970" alt="The Blue Hub mascot, smiling"></div>
+  <div class="lp-contact-art"><span class="lp-halo" aria-hidden="true"></span><img class="lp-mascot" src="/static/mascot.webp" width="560" height="1035" alt="The Blue Hub mascot, laughing"></div>
 </section>
 
 <section class="lp-sec lp-contact">
