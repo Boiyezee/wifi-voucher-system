@@ -219,7 +219,7 @@ ${OV.SLUG_SCRIPT}
   var nav = document.querySelector('.lp-nav');
   window.addEventListener('scroll', function(){ if (nav) nav.classList.toggle('lp-nav-scrolled', window.scrollY > 30); }, { passive: true });
 })();
-</script>`, { bodyClass: 'lp', docTitle: V.BRAND });
+</script>`, { bodyClass: 'lp', docTitle: V.BRAND, share: { title: 'Blue Hub: turn your WiFi into steady income', description: 'WiFi voucher software for hotspots, shops and guesthouses. Sell internet time with vouchers and mobile money, under your own name. Try the free demo.', image: V.SHARE_IMG(), wide: true } });
 }
 
 // ---------- contact page (/contact) ----------
@@ -279,7 +279,7 @@ ${lpNav('/business', 'Contact')}
   </div>
 </section>
 <div class="lp-foot-gap"></div>
-${lpFoot(settings, '/business')}`, { bodyClass: 'lp', docTitle: V.BRAND });
+${lpFoot(settings, '/business')}`, { bodyClass: 'lp', docTitle: V.BRAND, share: { title: 'Contact Blue Hub', description: 'Questions about WiFi voucher sites, plans or routers? Call, WhatsApp or send us a message.', image: V.SHARE_IMG(), wide: true } });
 }
 
 module.exports = { landing, contact, ROUTERS };

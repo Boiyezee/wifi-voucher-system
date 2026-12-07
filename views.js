@@ -114,10 +114,25 @@ function renewBanner() {
     return `<div class="renew-banner" role="alert"><span>⏰ ${left <= 0 ? `Your plan ended on <b>${when}</b>. Your WiFi page is off until you renew.` : `Your plan ends on <b>${when}</b> (${left === 1 ? 'tomorrow' : left + ' days left'}). Renew now so your WiFi page keeps working.`}</span><a class="btn primary" href="/admin/account#renew">Renew now</a></div>`;
   } catch { return ''; }
 }
-function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle } = {}) {
+// Link previews (WhatsApp, Facebook, X…): title, text and picture shown when a page's link is shared
+function shareTags(title, share, admin) {
+  const t = tenant.ctx(); if (admin || !t.origin || /^(\/[a-z0-9-]+)?\/(admin|owner|agent)(\/|$)/.test(t.path || '')) return '';
+  const b = brand.get(), o = t.origin;
+  const s = share || { title: /wi-?fi/i.test(b.name) ? b.name : `${b.name} WiFi`, description: `Get online at ${b.name}. Enter your voucher code, or buy one${t.main ? ' with mobile money' : ''}.`, image: (t.base || '') + brand.url('icon-512.png') };
+  const img = /^https?:/.test(s.image) ? s.image : o + s.image;
+  const url = o + (t.path || '/');
+  return `<meta name="description" content="${esc(s.description)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="${esc(b.name)}">
+<meta property="og:title" content="${esc(s.title)}"><meta property="og:description" content="${esc(s.description)}">
+<meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${esc(img)}">${s.wide ? '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' : ''}
+<meta name="twitter:card" content="${s.wide ? 'summary_large_image' : 'summary'}"><meta name="twitter:title" content="${esc(s.title)}"><meta name="twitter:description" content="${esc(s.description)}"><meta name="twitter:image" content="${esc(img)}">`;
+}
+const SHARE_IMG = () => { try { return '/static/og-image.jpg?v=' + require('node:fs').statSync(require('node:path').join(__dirname, 'public/og-image.jpg')).mtimeMs.toFixed(0); } catch { return '/static/og-image.jpg'; } };
+function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle, share } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · ${esc(docTitle || brand.get().name)}</title>
+${shareTags(title, share, admin)}
 <link rel="icon" href="${brand.url('logo.png')}">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="${brand.get().primary}">
@@ -173,7 +188,7 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  fmtLimits, MASCOT_V, telHref, demoBlocked,
+  SHARE_IMG, fmtLimits, MASCOT_V, telHref, demoBlocked,
   isCashier,
   // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
   actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; if (a === 'router') return 'Router'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },

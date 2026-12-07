@@ -892,11 +892,11 @@ function handle(req, res) {
     if (c) {
       if (!m[2]) return redirect(res, `/${c.slug}/${url.search}`);
       if (demo.isDemo(c.slug)) { try { demo.ensureFresh(); } catch (e) { console.error('demo seed failed', e); } }
-      const t = { slug: c.slug, base: '/' + c.slug, main: false, record: c, features: platform.featuresFor(c) };
+      const t = { slug: c.slug, base: '/' + c.slug, main: false, record: c, features: platform.featuresFor(c), origin: origin(req), path: pathname };
       return tenant.run(t, () => dispatch(req, res, url, m[2]));
     }
   }
-  return tenant.run({ ...tenant.MAIN }, () => dispatch(req, res, url, pathname));
+  return tenant.run({ ...tenant.MAIN, origin: origin(req), path: pathname }, () => dispatch(req, res, url, pathname));
 }
 async function dispatch(req, res, url, pathname) {
   const t = tenant.ctx();

@@ -42,6 +42,8 @@ ok('password stored hashed', pdb().prepare("SELECT pw_hash FROM clients WHERE sl
 ok('signup not on client sites', (await req('/greenwave/signup')).status !== 200);
 // business landing page
 r = await req('/business'); ok('landing page 200', r.status === 200 && r.text.includes('Turn your WiFi into') && r.text.includes('name="from" value="landing"'));
+ok('landing has link preview tags', r.text.includes('property="og:title" content="Blue Hub: turn your WiFi into steady income"') && /property="og:image" content="http[^"]+\/static\/og-image\.jpg/.test(r.text) && r.text.includes('summary_large_image'));
+ok('admin pages have no preview tags', !(await req('/admin/login')).text.includes('og:title'));
 ok('landing shows plans and routers', r.text.includes('Choose Standard') && r.text.includes('MikroTik') && r.text.includes('TP-Link Omada'));
 ok('landing linked from portal footer', (await req('/')).text.includes('href="/business"'));
 ok('landing not on client sites', (await req('/greenwave/business')).status !== 200);

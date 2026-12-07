@@ -292,7 +292,7 @@ function signup({ plans, settings, values = {}, error, host }) {
   </aside>
   ${signupCard({ plans, settings, values, error, host })}
 </div>
-${SLUG_SCRIPT}`, { bodyClass: 'auth su', docTitle: V.BRAND });
+${SLUG_SCRIPT}`, { bodyClass: 'auth su', docTitle: V.BRAND, share: { title: 'Create your WiFi voucher site · Blue Hub', description: 'Sign up in about 2 minutes. Sell WiFi time with vouchers and mobile money under your own name.', image: V.SHARE_IMG(), wide: true } });
 }
 function signupDone({ c, settings, host }) {
   return layout('Thank you', `
