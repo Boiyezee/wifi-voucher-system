@@ -1107,3 +1107,69 @@ body.lp .site-foot{max-width:1180px;margin:0 auto 1.5rem;border-radius:0 0 36px 
 }
 .lp-join > *{min-width:0}
 .lp-wa{white-space:normal;text-align:center}
+
+/* ---------- contact page (/contact) ---------- */
+.lp-nav .lp-links a[aria-current=page]{background:#ffcc00;color:#020560}
+.lp-hero-slim{grid-template-columns:1fr;padding:3.4rem 3.2rem;text-align:center}
+.lp-hero-slim .lp-lead{margin:0 auto}
+.lp-contact{display:grid;grid-template-columns:.8fr 1.2fr;gap:1.2rem;align-items:start;padding-top:2.5rem}
+.lp-contact-cards{display:grid;gap:1rem}
+.lp-contact-cards .lp-tile h3{margin-bottom:.3rem}
+.lp-contact-cards .lp-btn{align-self:flex-start;margin-top:1rem}
+.lp-contact-form{background:#fff;border-radius:28px;padding:2rem 2rem 1.6rem;box-shadow:0 1px 2px rgba(2,5,96,.06)}
+.lp-contact-form h2{margin:0 0 1.2rem;font-size:1.6rem;letter-spacing:-.02em}
+.lp-form label,.lp-topics legend{display:block;font-weight:700;font-size:.9rem;margin:0 0 .35rem;color:#0b0e2b}
+.lp-form label small{font-weight:500;color:#6b6f8a}
+.lp-form input,.lp-form textarea{width:100%;box-sizing:border-box;font:inherit;border:1.5px solid #e3e5f0;background:#f7f8fc;border-radius:14px;padding:.75rem .9rem;margin:0 0 1rem;color:#0b0e2b}
+.lp-form textarea{resize:vertical;min-height:140px}
+.lp-form input:focus,.lp-form textarea:focus{outline:none;border-color:#020560;box-shadow:0 0 0 4px rgba(255,204,0,.35);background:#fff}
+.lp-form-two{display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}
+.lp-topics{border:0;padding:0;margin:0 0 1rem;display:flex;flex-wrap:wrap;gap:.45rem}
+.lp-topics legend{margin-bottom:.55rem;padding:0}
+.lp-topics label{margin:0;cursor:pointer}
+.lp-topics input{position:absolute;opacity:0;width:1px;height:1px}
+.lp-topics span{display:inline-block;padding:.5rem .95rem;border-radius:999px;background:#f0f1f8;color:#020560;font-weight:600;font-size:.88rem}
+.lp-topics input:checked + span{background:#020560;color:#fff}
+.lp-topics input:focus-visible + span{outline:3px solid #ffcc00;outline-offset:2px}
+.lp-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.lp-form .lp-btn{width:100%}
+.lp-form-note{margin:.8rem 0 0;font-size:.85rem;color:#6b6f8a;text-align:center}
+.lp-error{background:#fff8d6;border:1.5px solid #ffcc00;color:#020560;border-radius:14px;padding:.75rem 1rem;margin:0 0 1rem;font-weight:600}
+.lp-sent{text-align:center;padding:1.5rem .5rem}
+.lp-sent .lp-tile-ico{margin:0 auto 1rem;width:3.4rem;height:3.4rem}
+.lp-sent p{color:#5b6080;line-height:1.6;margin:0 0 1.4rem}.lp-sent a:not(.lp-btn){color:#020560;font-weight:700}
+.lp-contact-more{padding-top:3.5rem}
+.lp-quick a{display:block;text-decoration:none;background:#fff;border-radius:28px;padding:1.6rem;transition:transform .15s}
+.lp-quick a:hover{transform:translateY(-2px)}
+.lp-quick a::before{content:"→";display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:#020560;color:#ffcc00;font-weight:800;font-size:1.1rem;margin-bottom:1rem}
+.lp-quick li::before{content:none}
+.lp-foot-gap{height:4rem}
+body.lp .lp-foot-gap + .lp-foot{border-radius:36px 36px 0 0;border-top:0}
+/* Control Panel inbox */
+.msg-list{display:grid;gap:.8rem}
+.msg{padding:1.2rem 1.3rem}
+.msg-new{box-shadow:inset 4px 0 0 #ffcc00}
+.msg-head{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;align-items:center}
+.msg-meta{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
+.msg-body{white-space:pre-wrap;margin:.8rem 0 1rem;line-height:1.55}
+.msg-actions{display:flex;gap:.5rem;flex-wrap:wrap}.msg-actions form{margin:0}
+@media (max-width:1060px){
+  .lp-hero-slim{padding:2.6rem 2rem}
+  .lp-contact{grid-template-columns:1fr}
+  .lp-contact-cards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+  .lp-foot-gap + .lp-foot{margin-top:0}
+}
+@media (max-width:560px){
+  .lp-hero-slim{padding:2rem 1.2rem}
+  .lp-contact-form{padding:1.5rem 1.1rem}
+  .lp-form-two{grid-template-columns:1fr}
+  .lp-foot-gap{height:3rem}
+  body.lp .lp-foot-gap + .lp-foot{border-radius:28px 28px 0 0}
+  .msg-actions .btn{flex:1 1 auto}
+}
+@media (max-width:560px){.lp-contact-form{order:-1}}
+.lp-faq-more{text-align:center;margin:1.4rem 0 0;color:#5b6080}.lp-faq-more a{color:#020560;font-weight:800}
+.msg-actions{align-items:center}
+.msg-actions .btn{display:inline-flex;align-items:center;justify-content:center;height:42px;min-height:0;padding:0 1.1rem;line-height:1;box-sizing:border-box;margin:0}
+.msg-actions form{display:flex}.msg-actions .btn.reject{margin:0 !important}
+.msg .msg-actions form{margin:0 !important}

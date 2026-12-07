@@ -51,6 +51,17 @@ r = await req('/signup', { method: 'POST', body: { ...SU, slug: 'landwave', busi
 ok('landing sign-up works', r.status === 200 && r.text.includes('waiting for approval') && !!pdb().prepare("SELECT 1 FROM clients WHERE slug='landwave'").get());
 r = await req('/business/signin?site=GreenWave'); ok('sign-in finds site', r.status === 303 && r.loc === '/greenwave/admin/login');
 r = await req('/business/signin?site=nosuchsite'); ok('sign-in unknown site', r.status === 404 && r.text.includes('find a site called'));
+// contact page + Control Panel inbox
+r = await req('/contact'); ok('contact page 200', r.status === 200 && r.text.includes('Send us a message') && r.text.includes('name="topic"'));
+ok('landing links to contact', (await req('/business')).text.includes('href="/contact"'));
+r = await req('/contact', { method: 'POST', body: { name: 'Musa', message: 'Hello there' } }); ok('contact needs a way to reply', r.status === 400 && r.text.includes('mobile number or an email'));
+r = await req('/contact', { method: 'POST', body: { name: 'Musa', phone: '12', message: 'Hello there' } }); ok('contact bad phone refused', r.status === 400 && r.text.includes('check the mobile number') && r.text.includes('value="Musa"'));
+r = await req('/contact', { method: 'POST', body: { name: 'Bot', phone: '0886123456', message: 'spam spam', website: 'x' } }); ok('contact honeypot dropped', r.status === 303 && !pdb().prepare("SELECT 1 FROM contact_messages WHERE name='Bot'").get());
+r = await req('/contact', { method: 'POST', body: { name: 'Musa Kamara', business: 'Sunset Guesthouse', phone: '+231 886 123 456', topic: 'router', message: 'Does it work with Omada?' } });
+ok('contact message saved', r.status === 303 && r.loc === '/contact?sent=1#message' && pdb().prepare("SELECT phone FROM contact_messages WHERE name='Musa Kamara'").get()?.phone === '0886123456');
+ok('contact thank-you shown', (await req('/contact?sent=1')).text.includes('your message has been sent'));
+ok('contact not on client sites', (await req('/greenwave/contact')).status !== 200);
+ok('inbox needs owner', (await req('/owner/messages')).status === 303);
 ok('business is a reserved address', (await req('/signup', { method: 'POST', body: { ...SU, slug: 'business' } })).text.includes('reserved'));
 
 // ---------- pending site ----------
@@ -70,6 +81,12 @@ const own = jar();
 r = await req('/owner/login', { method: 'POST', body: { username: 'boss', password: 'ownerpw' }, j: own }); ok('owner login works', r.status === 303 && own.c.osid);
 r = await req('/owner', { j: own }); ok('overview lists pending client', r.status === 200 && r.text.includes('GreenWave WiFi') && r.text.includes('Awaiting approval'));
 const cid = pdb().prepare("SELECT id FROM clients WHERE slug='greenwave'").get().id;
+{ r = await req('/owner/messages', { j: own }); ok('inbox lists message', r.status === 200 && r.text.includes('Musa Kamara') && r.text.includes('Router setup') && r.text.includes('tel:0886123456'));
+  ok('inbox badge shows new count', /Messages<span class="nav-count"[^>]*>1</.test(r.text));
+  const mid = pdb().prepare("SELECT id FROM contact_messages WHERE name='Musa Kamara'").get().id;
+  await req(`/owner/messages/${mid}/done`, { method: 'POST', j: own }); ok('mark handled', pdb().prepare('SELECT status FROM contact_messages WHERE id=?').get(mid).status === 'done');
+  ok('handled filter', (await req('/owner/messages?show=new', { j: own })).text.includes('No new messages'));
+  await req(`/owner/messages/${mid}/delete`, { method: 'POST', j: own }); ok('delete message', !pdb().prepare('SELECT 1 FROM contact_messages WHERE id=?').get(mid)); }
 ok('client page 200', (await req(`/owner/clients/${cid}`, { j: own })).status === 200);
 ok('owner can preview a pending site', (await req('/greenwave/', { j: own })).status === 200);
 r = await req(`/owner/clients/${cid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own }); ok('approve works', flash(r).includes('is live') && flash(r).includes('Emailing ama@example.com'));

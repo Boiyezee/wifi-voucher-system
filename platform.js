@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS client_payments (
   note TEXT,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  name TEXT NOT NULL,
+  business TEXT,
+  phone TEXT,
+  email TEXT,
+  topic TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new'
+);
 CREATE TABLE IF NOT EXISTS psettings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS email_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -186,6 +197,24 @@ function setPassword(id, pw) {
 function setNotes(id, notes) { pdb.prepare('UPDATE clients SET notes = ? WHERE id = ?').run(String(notes || '').slice(0, 1000), id); }
 function remove(id) { pdb.prepare('DELETE FROM client_payments WHERE client_id = ?').run(id); pdb.prepare('DELETE FROM clients WHERE id = ?').run(id); }
 
-module.exports = { EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+// ---------- messages from the public contact page ----------
+const TOPICS = { start: 'Getting a voucher site', pricing: 'Plans & pricing', router: 'Router setup', support: 'Help with my site', other: 'Something else' };
+function addMessage({ name, business, phone, email, topic, message }) {
+  name = String(name || '').trim().slice(0, 60); business = String(business || '').trim().slice(0, 60);
+  phone = String(phone || '').trim().slice(0, 20); email = String(email || '').trim().slice(0, 100);
+  message = String(message || '').trim().slice(0, 2000); topic = TOPICS[topic] ? topic : 'other';
+  if (!name) throw new Error('Please tell us your name.');
+  if (!phone && !email) throw new Error('Please give us a mobile number or an email address so we can reply.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('That email address doesn\'t look right.');
+  if (message.length < 5) throw new Error('Please write your message.');
+  const r = pdb.prepare('INSERT INTO contact_messages (at, name, business, phone, email, topic, message) VALUES (?, ?, ?, ?, ?, ?, ?)').run(nowIso(), name, business, phone, email, topic, message);
+  return Number(r.lastInsertRowid);
+}
+const messages = (filter = '') => pdb.prepare(`SELECT * FROM contact_messages ${filter === 'new' ? "WHERE status = 'new'" : filter === 'done' ? "WHERE status = 'done'" : ''} ORDER BY id DESC LIMIT 300`).all();
+const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get().n;
+const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
+const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
+
+module.exports = { TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

@@ -76,6 +76,7 @@ Tip: if the host has no persistent disk (e.g. Render free plan), put the brandin
 One deployment can host many clients, each with their own voucher site at `yoursite.com/<name>/`.
 
 - **Business landing page** at `/business`: features, supported routers, live plan prices, FAQ, a "find my site" sign-in and the sign-up form, all on one page. Share this link with businesses.
+- **Contact page** at `/contact`: call, WhatsApp and a message form. Messages arrive in the Control Panel under **Messages**, with a count of new ones, call / WhatsApp / email buttons, and mark-handled or delete.
 - **Clients sign up** at `/business` or `/signup`: business name, the address they want, contact, plan and an admin password. Their site is created but stays offline until you approve it.
 - **You manage everything at `/owner`** (sign in with `OWNER_PASSWORD`):
   - approve or reject sign-ups, choosing the plan and a free trial or paid period

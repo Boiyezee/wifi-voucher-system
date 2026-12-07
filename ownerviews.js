@@ -15,9 +15,10 @@ const waLink = (intl, text) => `https://wa.me/${esc(intl)}?text=${encodeURICompo
 const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 
 function topbar(title, pending) {
-  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings']];
+  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/messages', 'Messages'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings']];
+  let unread = 0; try { unread = require('./platform').newMessageCount(); } catch {}
   return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
-<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
+<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}${l === 'Messages' && unread ? `<span class="nav-count" aria-label="${unread} new">${unread}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
 <form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
 }
 const page = (title, body, { flash, pending } = {}) => layout(title, body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
@@ -379,7 +380,7 @@ function sites({ sites, host, pending }) {
 <h1>Sites</h1>
 <p class="muted lead">Every part of every site. You're signed in as the owner, so admin pages open straight away without their passwords. A yellow banner at the top reminds you when you're inside a site.</p>
 <section class="card site-card"><h2>Platform</h2><div class="sec-links">
-  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/business', 'Business landing page')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
+  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/business', 'Business landing page')}${link('/contact', 'Contact page')}${link('/owner/messages', 'Contact messages')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
 </div></section>
 ${sites.map(card).join('')}`, { pending });
 }
@@ -392,6 +393,28 @@ function activity({ rows, sites, site, pending }) {
   <thead><tr><th>When</th><th>Site</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
   <tbody>${rows.map(r => `<tr><td class="small">${fmtDate(r.at)}</td><td><a href="${esc(r.base)}/admin/team/activity">${esc(r.site)}</a></td><td>${esc(V.actorLabel(r.actor))}</td><td>${esc(r.action)}</td><td class="small act-detail">${esc(r.detail || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing logged yet.</td></tr>'}</tbody>
 </table></div>`, { pending });
+}
+
+function messages({ rows, show, topics, flash, pending }) {
+  const tab = (k, l) => `<a href="/owner/messages${k ? '?show=' + k : ''}" class="${show === k ? 'on' : ''}">${l}</a>`;
+  const waNum = p => p ? '231' + p.slice(1) : '';
+  return page('Messages', `
+<h1>Messages</h1>
+<p class="muted">Messages sent from your <a href="/contact" target="_blank" rel="noopener">contact page</a>.</p>
+<div class="team-tabs">${tab('', 'All')}${tab('new', 'New')}${tab('done', 'Handled')}</div>
+<div class="msg-list">
+${rows.map(m => `<article class="card msg ${m.status === 'new' ? 'msg-new' : ''}">
+  <header class="msg-head"><div><b>${esc(m.name)}</b>${m.business ? ` <span class="muted">· ${esc(m.business)}</span>` : ''}</div>
+    <div class="msg-meta">${m.status === 'new' ? '<span class="badge unused">New</span>' : '<span class="badge active">Handled</span>'}<span class="badge">${esc(topics[m.topic] || m.topic)}</span><span class="small muted">${fmtDate(m.at)}</span></div></header>
+  <p class="msg-body">${esc(m.message)}</p>
+  <div class="msg-actions">
+    ${m.phone ? `<a class="btn primary" href="tel:${esc(m.phone)}">Call ${esc(m.phone)}</a><a class="btn" href="https://wa.me/${esc(waNum(m.phone))}?text=${encodeURIComponent(`Hello ${m.name}, thanks for contacting ${V.BRAND}. `)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+    ${m.email ? `<a class="btn" href="mailto:${esc(m.email)}?subject=${encodeURIComponent('Your message to ' + V.BRAND)}">Email ${esc(m.email)}</a>` : ''}
+    <form method="post" action="/owner/messages/${m.id}/${m.status === 'new' ? 'done' : 'new'}"><button class="btn">${m.status === 'new' ? 'Mark handled' : 'Mark as new'}</button></form>
+    <form method="post" action="/owner/messages/${m.id}/delete" onsubmit="return confirm('Delete this message?')"><button class="btn reject">Delete</button></form>
+  </div>
+</article>`).join('') || `<div class="card"><p class="muted">${show === 'new' ? 'No new messages.' : 'No messages yet. Share your contact page: /contact'}</p></div>`}
+</div>`, { flash, pending });
 }
 
 function billing({ payments, income, settings, pending }) {
@@ -407,4 +430,4 @@ function billing({ payments, income, settings, pending }) {
 </table></div>`, { pending });
 }
 
-module.exports = { signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

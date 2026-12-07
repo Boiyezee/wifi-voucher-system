@@ -14,8 +14,29 @@ const ico = {
   wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/>',
   megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14"/>',
   check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  chat: '<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>',
 };
 const svg = (k, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[k]}</svg>`;
+
+const waHref = (settings, text) => settings.contact_intl ? `https://wa.me/${esc(settings.contact_intl)}?text=${encodeURIComponent(text)}` : '';
+// Shared header and footer. `home` is '' on the landing page itself and '/business' elsewhere, so section links still work.
+function lpNav(home, current) {
+  const L = (h, l) => `<a href="${home}${h}"${current === l ? ' aria-current="page"' : ''}>${l}</a>`;
+  return `<header class="lp-nav" id="top">
+  <a class="lp-logo" href="/business"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><span>${esc(V.BRAND)}<small>for business</small></span></a>
+  <nav class="lp-links" aria-label="Main">${L('#features', 'Features')}${L('#how', 'How it works')}${L('#pricing', 'Pricing')}${L('#faq', 'FAQ')}<a href="/contact"${current === 'Contact' ? ' aria-current="page"' : ''}>Contact</a></nav>
+  <div class="lp-nav-cta"><a class="lp-signin-link" href="${home}#signin">Sign in</a><a class="lp-btn lp-btn-sm" href="${home}#start">Get started</a></div>
+</header>`;
+}
+function lpFoot(settings, home) {
+  const wa = waHref(settings, 'Hello, I would like to know more about getting a WiFi voucher site.');
+  return `<footer class="lp-foot">
+  <div class="lp-foot-brand"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><b>${esc(V.BRAND)}</b><p>WiFi voucher sites for hotspots, shops, guesthouses and campuses.</p></div>
+  <div><h4>Product</h4><a href="${home}#features">Features</a><a href="${home}#routers">Routers</a><a href="${home}#pricing">Pricing</a></div>
+  <div><h4>Get started</h4><a href="${home}#start">Create your site</a><a href="${home}#signin">Sign in</a><a href="${home}#faq">FAQ</a></div>
+  <div><h4>Contact</h4><a href="/contact">Contact us</a>${settings.contact_local ? `<a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
+</footer>`;
+}
 
 function landing({ plans, settings, host, values = {}, error, signinError, signinSite = '' }) {
   const trial = Number(settings.trial_days) || 0;
@@ -48,11 +69,7 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
   ];
 
   return layout('WiFi voucher software for your business', `
-<header class="lp-nav" id="top">
-  <a class="lp-logo" href="/business"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><span>${esc(V.BRAND)}<small>for business</small></span></a>
-  <nav class="lp-links" aria-label="Page sections"><a href="#features">Features</a><a href="#how">How it works</a><a href="#routers">Routers</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
-  <div class="lp-nav-cta"><a class="lp-signin-link" href="#signin">Sign in</a><a class="lp-btn lp-btn-sm" href="#start">Get started</a></div>
-</header>
+${lpNav('')}
 
 <section class="lp-hero">
   <div class="lp-hero-copy">
@@ -124,6 +141,7 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
 <section class="lp-sec" id="faq">
   <div class="lp-sec-head"><p class="lp-kicker">Questions</p><h2>Frequently asked questions</h2></div>
   <div class="lp-faq">${faqs.map(([q, a], n) => `<details${n === 0 ? ' open' : ''}><summary>${esc(q)}</summary><p>${a}</p></details>`).join('')}</div>
+  <p class="lp-faq-more">Still have questions? <a href="/contact">Contact us</a></p>
 </section>
 
 <section class="lp-join" id="start">
@@ -142,12 +160,7 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
   ${OV.signupCard({ plans, settings, values: { plan: reco, ...values }, error, host, from: 'landing', title: startLabel })}
 </section>
 
-<footer class="lp-foot">
-  <div class="lp-foot-brand"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><b>${esc(V.BRAND)}</b><p>WiFi voucher sites for hotspots, shops, guesthouses and campuses.</p></div>
-  <div><h4>Product</h4><a href="#features">Features</a><a href="#routers">Routers</a><a href="#pricing">Pricing</a></div>
-  <div><h4>Get started</h4><a href="#start">Create your site</a><a href="#signin">Sign in</a><a href="#faq">FAQ</a></div>
-  <div><h4>Contact</h4>${settings.contact_local ? `<a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
-</footer>
+${lpFoot(settings, '')}
 ${OV.SLUG_SCRIPT}
 <script>
 (function(){
@@ -162,4 +175,63 @@ ${OV.SLUG_SCRIPT}
 </script>`, { bodyClass: 'lp', docTitle: V.BRAND });
 }
 
-module.exports = { landing, ROUTERS };
+// ---------- contact page (/contact) ----------
+function contact({ settings, topics, values = {}, error, sent }) {
+  const v = k => esc(values[k] || '');
+  const wa = waHref(settings, 'Hello, I have a question about Blue Hub voucher sites.');
+  const topic = values.topic && topics[values.topic] ? values.topic : 'start';
+  const cards = [
+    settings.contact_local ? ['phone', 'Call us', esc(settings.contact_local), `tel:${esc(settings.contact_local)}`, 'Call'] : null,
+    wa ? ['chat', 'WhatsApp', 'Chat with us on WhatsApp', wa, 'Open WhatsApp'] : null,
+    ['users', 'Already a client?', 'Sign in to your site, or ask us for help below.', '/business#signin', 'Find my site'],
+  ].filter(Boolean);
+  return layout('Contact us', `
+${lpNav('/business', 'Contact')}
+<section class="lp-hero lp-hero-slim">
+  <div class="lp-hero-copy">
+    <p class="lp-kicker">Contact</p>
+    <h1>Let's talk about <span>your WiFi</span></h1>
+    <p class="lp-lead">Questions about plans, routers or your site? Send us a message, call or WhatsApp us. We reply to every message.</p>
+  </div>
+</section>
+
+<section class="lp-sec lp-contact">
+  <div class="lp-contact-cards">
+    ${cards.map(([i, h, d, href, cta]) => `<article class="lp-tile"><span class="lp-tile-ico">${svg(i)}</span><h3>${h}</h3><p>${d}</p><a class="lp-btn lp-btn-sm lp-btn-line" href="${href}"${href.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''}>${cta}</a></article>`).join('')}
+  </div>
+  <div class="lp-contact-form" id="message">
+    ${sent ? `<div class="lp-sent" role="status"><span class="lp-tile-ico">${svg('check')}</span><h2>Thanks, your message has been sent</h2><p>We'll get back to you soon${settings.contact_local ? `. If it's urgent, call us on <a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}.</p><a class="lp-btn" href="/contact#message">Send another message</a></div>` : `
+    <h2>Send us a message</h2>
+    ${error ? `<div class="lp-error" role="alert">${esc(error)}</div>` : ''}
+    <form method="post" action="/contact#message" class="lp-form" novalidate>
+      <div class="lp-form-two">
+        <div><label for="ct-name">Your name</label><input id="ct-name" name="name" value="${v('name')}" maxlength="60" required autocomplete="name"></div>
+        <div><label for="ct-biz">Business name <small>(optional)</small></label><input id="ct-biz" name="business" value="${v('business')}" maxlength="60" autocomplete="organization"></div>
+        <div><label for="ct-phone">Mobile number</label><input id="ct-phone" name="phone" value="${v('phone')}" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="0881234567"></div>
+        <div><label for="ct-email">Email <small>(optional)</small></label><input id="ct-email" type="email" name="email" value="${v('email')}" maxlength="100" autocomplete="email" placeholder="you@example.com"></div>
+      </div>
+      <fieldset class="lp-topics"><legend>What is it about?</legend>
+        ${Object.entries(topics).map(([k, l]) => `<label><input type="radio" name="topic" value="${k}"${k === topic ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('')}
+      </fieldset>
+      <label for="ct-msg">Message</label>
+      <textarea id="ct-msg" name="message" rows="6" maxlength="2000" required placeholder="How can we help?">${v('message')}</textarea>
+      <div class="lp-hp" aria-hidden="true"><label for="ct-web">Website</label><input id="ct-web" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="lp-btn">Send message</button>
+      <p class="lp-form-note">We'll reply by phone, WhatsApp or email. Give us at least a mobile number or an email address.</p>
+    </form>`}
+  </div>
+</section>
+
+<section class="lp-sec lp-contact-more">
+  <div class="lp-sec-head"><h2>Looking for something else?</h2></div>
+  <div class="lp-steps lp-quick">
+    <a href="/business#pricing"><b>Plans &amp; pricing</b><p>See what each plan includes and costs.</p></a>
+    <a href="/business#faq"><b>Common questions</b><p>Routers, payments and getting started.</p></a>
+    <a href="/business#start"><b>Create your site</b><p>Sign up in about 2 minutes.</p></a>
+  </div>
+</section>
+<div class="lp-foot-gap"></div>
+${lpFoot(settings, '/business')}`, { bodyClass: 'lp', docTitle: V.BRAND });
+}
+
+module.exports = { landing, contact, ROUTERS };

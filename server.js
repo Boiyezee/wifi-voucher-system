@@ -685,6 +685,18 @@ route('GET', '/business/signin', (req, res, { query }) => {
   send(res, 404, LV.landing({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req), signinSite: site,
     signinError: site ? `We couldn't find a site called "${site}". Check the spelling, or create a new site below.` : 'Type your site name.' }));
 }, { mainOnly: true });
+// Public contact page: messages land in the Control Panel inbox
+route('GET', '/contact', (req, res, { query }) => send(res, 200, LV.contact({ settings: platform.settings(), topics: platform.TOPICS, sent: query.sent === '1' })), { mainOnly: true });
+route('POST', '/contact', async (req, res) => {
+  const b = await readBody(req);
+  const again = (error, code = 400) => send(res, code, LV.contact({ settings: platform.settings(), topics: platform.TOPICS, values: b, error }));
+  if (b.website) return redirect(res, '/contact?sent=1#message');          // honeypot: bots fill the hidden field
+  if (limited('contact:' + clientIp(req), 5)) return again('You have sent several messages already. Please wait a few minutes, or call us.', 429);
+  if (b.phone && !normPhone(b.phone)) return again('Please check the mobile number, for example 0881234567.');
+  try { platform.addMessage({ ...b, phone: b.phone ? normPhone(b.phone) : '' }); } catch (e) { return again(e.message); }
+  failed('contact:' + clientIp(req));
+  redirect(res, '/contact?sent=1#message');
+}, { mainOnly: true });
 route('GET', '/signup', (req, res) => send(res, 200, OV.signup({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
 route('POST', '/signup', async (req, res) => {
   const b = await readBody(req); const plans = platform.plans(), settings = platform.settings();
@@ -781,6 +793,13 @@ route('GET', '/owner/activity', (req, res, { query }) => {
   }
   rows.sort((a, b) => b.at.localeCompare(a.at));
   send(res, 200, OV.activity({ rows: rows.slice(0, 400), sites: allSites().map(st => ({ key: st.main ? '_main' : st.c.slug, name: st.name })), site: String(query.site || ''), pending: platform.pendingCount() }));
+}, O);
+route('GET', '/owner/messages', (req, res, { query }) => send(res, 200, OV.messages({ rows: platform.messages(query.show), show: String(query.show || ''), topics: platform.TOPICS,
+  flash: ownerFlash(req, res), pending: platform.pendingCount() })), O);
+route('POST', '/owner/messages/:id/:action', (req, res, { params }) => {
+  const { id, action } = params;
+  if (action === 'delete') platform.deleteMessage(id); else platform.setMessageStatus(id, action === 'done' ? 'done' : 'new');
+  redirect(res, '/owner/messages', flashCookie('ok', action === 'delete' ? 'Message deleted.' : action === 'done' ? 'Marked as handled.' : 'Marked as new.'));
 }, O);
 route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount() })), O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
