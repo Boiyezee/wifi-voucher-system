@@ -86,6 +86,7 @@ ${lpNav('')}
     <img class="lp-mascot" src="/static/mascot.webp?v=${V.MASCOT_V}" width="560" height="1035" alt="The Blue Hub mascot, laughing, in a blue sweater with the Blue Hub logo">
     <div class="lp-float lp-float-a" aria-hidden="true"><span class="lp-float-ico">${svg('ticket', 18)}</span><div><b>Voucher sold</b><small>1 day · ${esc(cur)} 100</small></div></div>
     <div class="lp-float lp-float-b" aria-hidden="true"><span class="lp-float-ico">${svg('phone', 18)}</span><div><b>MoMo payment</b><small>Confirmed</small></div></div>
+    <div class="lp-bubble" aria-hidden="true"><span>Get online in seconds!</span></div>
     <div class="lp-float lp-float-c" aria-hidden="true"><small>Sales this week</small><div class="lp-bars"><i style="height:40%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:80%"></i><i style="height:66%"></i><i style="height:92%"></i><i style="height:74%"></i></div></div>
   </div>
 </section>
@@ -176,6 +177,42 @@ ${OV.SLUG_SCRIPT}
     t.addEventListener('keydown', function(e){ var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; var n = tabs[(i + d + tabs.length) % tabs.length]; pick(n); n.focus(); });
   });
   document.querySelectorAll('[data-plan]').forEach(function(a){ a.addEventListener('click', function(){ var r = document.querySelector('.su-plan input[value="' + a.getAttribute('data-plan') + '"]'); if (r) r.checked = true; }); });
+})();
+</script>
+<script>
+// Animations: everything is visible without this script, and it does nothing for people who ask for less motion
+(function(){
+  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var root = document.documentElement; root.classList.add('lp-anim');
+  // hero entrance
+  requestAnimationFrame(function(){ setTimeout(function(){ root.classList.add('lp-go'); }, 60); });
+  // speech bubble lines
+  var lines = ['Get online in seconds!', 'Sell WiFi your way!', 'Try the free demo!', 'Get paid by MoMo!'], li = 0;
+  var bubble = document.querySelector('.lp-bubble span');
+  if (bubble) setInterval(function(){
+    bubble.classList.add('out');
+    setTimeout(function(){ li = (li + 1) % lines.length; bubble.textContent = lines[li]; bubble.classList.remove('out'); }, 260);
+  }, 3600);
+  // reveal on scroll, staggered inside each group
+  var groups = ['.lp-strip li', '.lp-sec-head', '.lp-demo-card', '.lp-bento > *', '.lp-tabs', '.lp-pane:not([hidden])', '.lp-steps > *', '.lp-plan', '.lp-faq details', '.lp-faq-more', '.lp-join-copy', '.lp-join .su-card', '.lp-foot > *'];
+  groups.forEach(function(sel){ document.querySelectorAll(sel).forEach(function(el, i){ el.classList.add('rv'); el.style.setProperty('--d', Math.min(i, 8) * 70 + 'ms'); }); });
+  var io = new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); if (e.target.classList.contains('lp-plan')) countUp(e.target); } }); }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+  document.querySelectorAll('.rv').forEach(function(el){ io.observe(el); });
+  // never leave something hidden that the visitor has already scrolled past (e.g. after jumping to a link)
+  function sweep(){ document.querySelectorAll('.rv:not(.in)').forEach(function(el){ if (el.getBoundingClientRect().top < window.innerHeight) { el.classList.add('in'); io.unobserve(el); if (el.classList.contains('lp-plan')) countUp(el); } }); }
+  var st; window.addEventListener('scroll', function(){ clearTimeout(st); st = setTimeout(sweep, 120); }, { passive: true }); setTimeout(sweep, 400);
+  // prices count up when they appear
+  function countUp(card){
+    var p = card.querySelector('.lp-plan-price'); if (!p || !p.firstChild || p.firstChild.nodeType !== 3) return;
+    var txt = p.firstChild.nodeValue, m = txt.match(/([0-9,]+)([^0-9]*)$/); if (!m) return;
+    var pre = txt.slice(0, m.index), end = parseInt(m[1].replace(/,/g, ''), 10), t0 = null;
+    function step(t){ if (!t0) t0 = t; var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3);
+      p.firstChild.nodeValue = pre + Math.round(end * e).toLocaleString('en-US') + m[2]; if (k < 1) requestAnimationFrame(step); }
+    requestAnimationFrame(step);
+  }
+  // menu bar gets a stronger shadow once you scroll
+  var nav = document.querySelector('.lp-nav');
+  window.addEventListener('scroll', function(){ if (nav) nav.classList.toggle('lp-nav-scrolled', window.scrollY > 30); }, { passive: true });
 })();
 </script>`, { bodyClass: 'lp', docTitle: V.BRAND });
 }

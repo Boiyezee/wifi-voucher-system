@@ -1263,3 +1263,41 @@ label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.chec
 }
 .lp-hero .lp-hero-art{display:flex;justify-content:center;align-items:flex-end;place-items:initial}
 .lp-hero-art .lp-mascot{height:100%;width:auto}
+
+/* ---------- landing page animation (only when .lp-anim is set by the page script) ---------- */
+.lp-bubble{position:absolute;z-index:3;top:.2rem;right:-.6rem;background:#fff;color:#020560;font-weight:800;font-size:1rem;padding:.75rem 1.05rem;border-radius:20px 20px 20px 6px;box-shadow:0 14px 30px rgba(0,0,0,.25);white-space:nowrap}
+.lp-bubble::after{content:"";position:absolute;left:-9px;bottom:10px;border:9px solid transparent;border-right-color:#fff;border-left:0}
+.lp-bubble span{display:inline-block;transition:opacity .25s,transform .25s}
+.lp-bubble span.out{opacity:0;transform:translateY(-6px)}
+.lp-nav{transition:box-shadow .3s,background .3s}
+.lp-nav.lp-nav-scrolled{box-shadow:0 18px 40px rgba(2,5,96,.35)}
+@keyframes lpUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes lpPop{0%{opacity:0;transform:translateY(40px) scale(.86)}60%{opacity:1;transform:translateY(-8px) scale(1.03)}100%{opacity:1;transform:none}}
+@keyframes lpBubble{0%{opacity:0;transform:scale(.4) translateY(10px)}70%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:none}}
+@keyframes lpHalo{from{opacity:0;transform:translateX(-50%) scale(.5)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+@keyframes lpFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes lpBar{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes lpShine{0%,70%{left:-60%}100%{left:130%}}
+.lp-anim .lp-hero-copy > *,.lp-anim .lp-mascot,.lp-anim .lp-halo,.lp-anim .lp-float,.lp-anim .lp-bubble{opacity:0}
+.lp-go .lp-hero-copy > *{animation:lpUp .7s cubic-bezier(.2,.7,.2,1) both}
+.lp-go .lp-hero-copy > :nth-child(1){animation-delay:.05s}.lp-go .lp-hero-copy > :nth-child(2){animation-delay:.15s}
+.lp-go .lp-hero-copy > :nth-child(3){animation-delay:.28s}.lp-go .lp-hero-copy > :nth-child(4){animation-delay:.4s}.lp-go .lp-hero-copy > :nth-child(5){animation-delay:.52s}
+.lp-go .lp-halo{animation:lpHalo .8s cubic-bezier(.2,.8,.2,1.2) .2s both}
+.lp-go .lp-mascot{animation:lpPop .9s cubic-bezier(.2,.8,.2,1) .35s both}
+.lp-go .lp-bubble{animation:lpBubble .5s cubic-bezier(.2,.8,.3,1.3) 1.15s both;transform-origin:0 100%}
+.lp-go .lp-float{animation:lpUp .6s ease-out both,lpFloat 5s ease-in-out infinite}
+.lp-go .lp-float-a{animation-delay:1s,1.6s}.lp-go .lp-float-b{animation-delay:1.25s,2.4s}.lp-go .lp-float-c{animation-delay:1.5s,3.1s}
+.lp-go .lp-bars i{transform-origin:bottom;animation:lpBar .7s cubic-bezier(.2,.8,.2,1) both}
+.lp-go .lp-bars i:nth-child(1){animation-delay:1.6s}.lp-go .lp-bars i:nth-child(2){animation-delay:1.68s}.lp-go .lp-bars i:nth-child(3){animation-delay:1.76s}.lp-go .lp-bars i:nth-child(4){animation-delay:1.84s}.lp-go .lp-bars i:nth-child(5){animation-delay:1.92s}.lp-go .lp-bars i:nth-child(6){animation-delay:2s}.lp-go .lp-bars i:nth-child(7){animation-delay:2.08s}
+.lp-anim .rv{opacity:0;transform:translateY(28px);transition:opacity .65s ease,transform .65s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0ms)}
+.lp-anim .rv.in{opacity:1;transform:none}
+.lp-anim .lp-tile.rv.in:hover,.lp-anim .lp-demo-card.rv.in:hover{transform:translateY(-4px);transition-delay:0ms}
+.lp-tile{transition:transform .2s,box-shadow .2s}.lp-tile:hover{box-shadow:0 18px 40px rgba(2,5,96,.12)}
+.lp-anim .lp-cta-row .lp-btn:not(.lp-btn-ghost){position:relative;overflow:hidden}
+.lp-anim .lp-cta-row .lp-btn:not(.lp-btn-ghost)::after{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:rgba(255,255,255,.55);transform:skewX(-20deg);animation:lpShine 4.5s ease-in-out 2.5s infinite}
+.lp-anim .lp-pane{animation:lpUp .45s ease both}
+.lp-anim .lp-steps li.in::before{animation:lpBubble .5s cubic-bezier(.2,.8,.3,1.3) calc(var(--d,0ms) + .2s) both}
+@media (max-width:1060px){.lp-bubble{right:auto;left:58%;top:.4rem;font-size:.9rem}}
+@media (max-width:560px){.lp-bubble{left:52%;top:-.2rem;font-size:.82rem;padding:.6rem .85rem}}
+@media (prefers-reduced-motion: reduce){.lp-bubble span{transition:none}}
+@media (max-width:560px){.lp-hero-art .lp-float-a{top:12.5rem;left:-.5rem}.lp-hero-art .lp-float-b{top:17rem;right:-.5rem}}
