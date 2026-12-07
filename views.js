@@ -5,6 +5,8 @@ const brand = require('./brand');
 const tenant = require('./tenant');
 
 const CSS_BASE_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
+// Version tag for the mascot pictures, from their contents, so browsers fetch a new picture when it changes
+const MASCOT_V = (() => { try { const c = require('node:crypto'), f = require('node:fs'), d = require('node:path').join(__dirname, 'public'); return c.createHash('sha1').update(f.readFileSync(d + '/mascot.webp')).update(f.readFileSync(d + '/mascot-face.jpg')).digest('hex').slice(0, 8); } catch { return '1'; } })();
 const cssV = () => CSS_BASE_V + brand.get().version;
 const isCashier = () => (tenant.ctx().user || {}).role === 'cashier';
 // Phone link for a local Liberian number (0555589512 -> tel:+231555589512)
@@ -158,7 +160,7 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  telHref, demoBlocked,
+  MASCOT_V, telHref, demoBlocked,
   isCashier,
   // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
   actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; if (a === 'router') return 'Router'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },
@@ -173,7 +175,7 @@ const views = {
     return layout('Connect', `
 <div class="v-layout">
 <div class="v-col v-col-main">
-${tenant.ctx().main ? `<div class="v-hello"><img src="/static/mascot-face.jpg" alt="" width="64" height="64"><p><b>Hi, welcome to ${esc(brand.get().name)} WiFi!</b> Type your voucher code to get online${payMethods.length ? ', or buy one with mobile money' : ''}.</p></div>` : ''}
+${tenant.ctx().main ? `<div class="v-hello"><img src="/static/mascot-face.jpg?v=${MASCOT_V}" alt="" width="64" height="64"><p><b>Hi, welcome to ${esc(brand.get().name)} WiFi!</b> Type your voucher code to get online${payMethods.length ? ', or buy one with mobile money' : ''}.</p></div>` : ''}
 <div class="v-card">
   <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">SIGN IN</h1>
