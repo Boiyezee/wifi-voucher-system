@@ -1331,3 +1331,22 @@ label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.chec
 .plan-limits .unit-input input{max-width:110px}
 .table-card{overflow-x:auto}
 td:has(> .plan-limits){white-space:normal;min-width:170px;max-width:230px}
+
+/* ---------- router setup wizard (MikroTik fetch mode) ---------- */
+.sync-status{display:flex;align-items:center;gap:.8rem;border-radius:18px;padding:.8rem 1rem;margin:.2rem 0 1rem;background:#f4f5fb;border:1.5px solid #e3e5f0}
+.sync-status b{display:block;color:#0b0e2b}.sync-status small{color:var(--muted)}
+.sync-dot{width:16px;height:16px;border-radius:50%;flex:none;background:#a3a6bd;box-shadow:0 0 0 5px rgba(163,166,189,.25)}
+.sync-status.is-ok{border-color:#86d3a1;background:#effaf3}.sync-status.is-ok .sync-dot{background:#16a34a;box-shadow:0 0 0 5px rgba(22,163,74,.2);animation:syncPulse 2s ease-in-out infinite}
+.sync-status.is-down{border-color:#f3b0b0;background:#fff4f4}.sync-status.is-down .sync-dot{background:#dc2626;box-shadow:0 0 0 5px rgba(220,38,38,.18)}
+@keyframes syncPulse{50%{box-shadow:0 0 0 9px rgba(22,163,74,.06)}}
+@media (prefers-reduced-motion: reduce){.sync-status.is-ok .sync-dot{animation:none}}
+.wiz{list-style:none;counter-reset:w;margin:0;padding:0;display:grid;gap:1.1rem}
+.wiz > li{counter-increment:w;position:relative;padding-left:3rem}
+.wiz > li::before{content:counter(w);position:absolute;left:0;top:-.1rem;width:2rem;height:2rem;border-radius:50%;background:#020560;color:#ffcc00;font-weight:800;display:grid;place-items:center}
+.wiz > li > b{display:block;margin-bottom:.45rem;font-size:1.02rem}
+.wiz > li p{margin:.2rem 0 0;line-height:1.55}
+.wiz-form{margin-top:.3rem}.wiz-kind{display:flex;flex-direction:column;gap:.4rem}
+.wiz-script{width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;line-height:1.45;background:#0b0e2b;color:#dfe3ff;border-radius:14px;padding:.8rem;border:0;resize:vertical;white-space:pre;overflow:auto}
+.wiz-card .row-btns{margin-top:.6rem}
+textarea.wiz-script,textarea.wiz-script[readonly]{background:#0b0e2b !important;color:#dfe3ff !important;-webkit-text-fill-color:#dfe3ff;opacity:1 !important;font-size:.78rem}
+label[hidden]{display:none !important}

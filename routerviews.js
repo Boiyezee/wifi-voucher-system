@@ -99,8 +99,9 @@ ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
 <script>document.querySelectorAll('.router-opt input').forEach(function(r){ r.addEventListener('change', function(){ document.querySelectorAll('.router-opt').forEach(function(l){ l.classList.toggle('on', l.contains(document.querySelector('.router-opt input:checked'))); }); }); });</script>`, { admin: true });
 }
 
-function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR }) {
-  const field = f => {
+function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR, wizard }) {
+  const field = f => f.showIf ? field({ ...f, showIf: null }).replace('<label', `<label data-show-if="${esc(f.showIf[0])}=${esc(f.showIf[1])}"`) : fieldHtml(f);
+  const fieldHtml = f => {
     const val = cfg[f.key] ?? f.default ?? '';
     const help = f.help ? `<small class="muted">${esc(f.help)}</small>` : '';
     if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.key}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(val) === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${help}</label>`;
@@ -120,28 +121,94 @@ function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin,
         <label>Location<input name="location" value="${esc(r.location || '')}" maxlength="80"></label>
       </div>
       ${d.fields.map(field).join('')}
-      <label>NAS-Identifier (RADIUS)<input name="nas_id" value="${esc(r.nas_id || '')}" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}"><small class="muted">The name this router sends to the RADIUS server. Set the same on the router.</small></label>
+      ${needsR ? `<label>NAS-Identifier (RADIUS)<input name="nas_id" value="${esc(r.nas_id || '')}" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}"><small class="muted">The name this router sends to the RADIUS server. Set the same on the router.</small></label>` : `<input type="hidden" name="nas_id" value="${esc(r.nas_id || '')}">`}
       <label>Notes (optional)<textarea name="notes" rows="2" maxlength="500" placeholder="e.g. model, serial number, admin login location">${esc(r.notes || '')}</textarea></label>
       <details class="router-adv"><summary>Advanced</summary>
         <label>Extra router login addresses allowed (comma separated)<input name="allowed_hosts" value="${esc(cfg.allowed_hosts || '')}" placeholder="e.g. hotspot.mysite.com"><small class="muted">Private network addresses (10.x, 192.168.x, …) are always allowed. Codes are never sent anywhere else.</small></label>
       </details>
       <div class="row-btns"><button class="btn primary">Save router</button></div>
     </form>
+    <script>(function(){ var els = document.querySelectorAll('[data-show-if]'); if (!els.length) return;
+      function upd(){ els.forEach(function(e){ var p = e.getAttribute('data-show-if').split('='), s = document.querySelector('select[name="' + p[0] + '"]'); e.hidden = !!s && s.value !== p[1]; }); }
+      document.querySelectorAll('select').forEach(function(s){ s.addEventListener('change', upd); }); upd(); })();</script>
     <div class="row-btns">
       ${d.test ? `<form method="post" action="/admin/router/${r.id}/test"><button class="btn">Test connection</button></form>` : ''}
       <form method="post" action="/admin/router/${r.id}/toggle"><button class="btn">${r.active ? 'Switch off' : 'Switch on'}</button></form>
       <form method="post" action="/admin/router/${r.id}/delete" onsubmit="return confirm('Remove ${esc(r.name)}? Customers coming through it will no longer be switched on.')"><button class="btn reject">Remove</button></form>
     </div>
   </section>
-  <section class="card">
+  ${wizard ? wizardCard(r, wizard) : `<section class="card">
     <h2>2. Set it up</h2>
     <div class="router-copy"><div><span>This router's sign-in page</span><code>${esc(ctx.portal)}</code></div><div><span>Allow before login (walled garden)</span><code>${esc(ctx.host)}</code></div></div>
     <ol class="router-steps">${d.setup(ctx).map(x => `<li>${x}</li>`).join('')}</ol>
     ${hasLogin ? `<p><a class="btn" href="/admin/router/${r.id}/login.html" download="${d.id === 'pfsense' ? 'captiveportal.html' : 'login.html'}">Download ${d.id === 'pfsense' ? 'portal page' : 'login.html'}</a></p>` : ''}
-  </section>
+  </section>`}
 </div>
 ${needsR ? radiusBox({ radius, radiusOn, need: true, showSecretBtn: false }) : ''}
 ${eventsTable(events)}`, { admin: true, flash });
 }
 
-module.exports = { connecting, useOnRouter, failed, handoffHtml, routersList, routerNew, routerEdit };
+// MikroTik "fetch" mode: three steps and a live status light
+function statusPill(st) {
+  const label = st.state === 'ok' ? `Connected · ${st.codes} code${st.codes === 1 ? '' : 's'} on the router · ${st.online} online` : st.state === 'down' ? 'Not in touch' : 'Waiting for the router';
+  return `<div class="sync-status is-${st.state}" id="sync-status" role="status"><span class="sync-dot" aria-hidden="true"></span><div><b>${esc(label)}</b><small>${esc(st.text)}</small></div></div>`;
+}
+function wizardCard(r, w) {
+  const o = w.opts, sel = (k, v) => o.kind === v ? ' checked' : '';
+  const qs = `kind=${encodeURIComponent(o.kind)}&lan=${encodeURIComponent(o.lan)}&wan=${encodeURIComponent(o.wan)}&network=${encodeURIComponent(o.network)}`;
+  return `<section class="card wiz-card" id="setup">
+    <h2>2. Set it up</h2>
+    ${statusPill(w.status)}
+    <ol class="wiz">
+      <li><b>Tell us about your router</b>
+        <form method="get" action="/admin/router/${r.id}#setup" class="stack wiz-form">
+          <div class="wiz-kind"><label class="check"><input type="radio" name="kind" value="new"${sel('kind', 'new')}> New router: set up the hotspot for me</label>
+          <label class="check"><input type="radio" name="kind" value="existing"${sel('kind', 'existing')}> It already has a hotspot</label></div>
+          <div class="brand-row wiz-new">
+            <label>Port or bridge for customer WiFi<input name="lan" value="${esc(o.lan)}" maxlength="40" placeholder="bridge"><small class="muted">Usually <code>bridge</code>, or <code>wlan1</code>.</small></label>
+            <label>Internet port (to Starlink)<input name="wan" value="${esc(o.wan)}" maxlength="40" placeholder="ether1"><small class="muted">Usually <code>ether1</code>.</small></label>
+          </div>
+          <label class="wiz-new">Customer network<input name="network" value="${esc(o.network)}" maxlength="20" placeholder="10.5.50.0/24"><small class="muted">Leave as it is unless you know you need another range.</small></label>
+          <button class="btn">Update the script</button>
+        </form></li>
+      <li><b>Copy the setup script</b>
+        ${w.error ? `<div class="flash error">${esc(w.error)}</div>` : `<textarea class="wiz-script" id="wiz-script" rows="8" readonly spellcheck="false" aria-label="Setup script">${esc(w.script)}</textarea>
+        <div class="row-btns"><button type="button" class="btn primary" id="wiz-copy">Copy script</button><a class="btn" href="/admin/router/${r.id}/setup.rsc?${qs}&amp;download=1">Download .rsc</a></div>`}</li>
+      <li><b>Paste it into the router</b><p>Open <b>WinBox</b> and connect to the router. Click <b>New Terminal</b>, right-click inside it and choose <b>Paste</b>, then press <b>Enter</b>. It takes about a minute.</p></li>
+      <li><b>Check the light above</b><p>Within a minute it turns green. Then connect a phone to the WiFi: the Blue Hub sign-in page opens by itself.</p></li>
+    </ol>
+    <details class="router-adv"><summary>Problems?</summary>
+      <p class="small">Light stays grey: check the router has internet (in the terminal, run <code>/ping 8.8.8.8</code>). Make sure the router's clock is right (<b>System → Clock</b>), as secure downloads fail when it's wrong.</p>
+      <p class="small">If you think someone has seen the script, make a new key. The old script stops working.</p>
+      <form method="post" action="/admin/router/${r.id}/sync-key" onsubmit="return confirm('Make a new key? You will need to run the new setup script on the router.')"><button class="btn reject">Make a new key</button></form>
+    </details>
+    <script>(function(){
+      var b = document.getElementById('wiz-copy'), t = document.getElementById('wiz-script');
+      if (b && t) b.addEventListener('click', function(){ t.select(); var done = function(){ b.textContent = 'Copied ✓'; setTimeout(function(){ b.textContent = 'Copy script'; }, 2500); };
+        if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(done, function(){ document.execCommand('copy'); done(); }); else { document.execCommand('copy'); done(); } });
+      var kinds = document.querySelectorAll('.wiz-kind input'), news = document.querySelectorAll('.wiz-new');
+      function show(){ var n = document.querySelector('.wiz-kind input:checked').value === 'new'; news.forEach(function(e){ e.hidden = !n; }); }
+      kinds.forEach(function(k){ k.addEventListener('change', show); }); show();
+      var box = document.getElementById('sync-status');
+      setInterval(function(){ fetch('/admin/router/${r.id}/status.json', { credentials: 'same-origin' }).then(function(r){ return r.json(); }).then(function(s){
+        box.className = 'sync-status is-' + s.state;
+        box.querySelector('b').textContent = s.state === 'ok' ? 'Connected · ' + s.codes + ' code' + (s.codes === 1 ? '' : 's') + ' on the router · ' + s.online + ' online' : s.state === 'down' ? 'Not in touch' : 'Waiting for the router';
+        box.querySelector('small').textContent = s.text; }).catch(function(){}); }, 15000);
+    })();</script>
+  </section>`;
+}
+// A code bought a moment ago hasn't reached the router yet: wait and try again by itself
+function waitSync({ code }) {
+  return layout('Almost ready', `
+<div class="v-card">
+  <img class="v-logo" src="${V.brand.url('logo.png')}" alt="">
+  <h1 class="v-title">ALMOST READY</h1>
+  <p class="v-sub">Your code is on its way to the WiFi. This takes up to a minute.</p>
+  <div class="v-timer" id="wait-n">30</div>
+  <p class="v-small">Code <code>${esc(code)}</code>. Keep this page open; we'll connect you automatically.</p>
+  <form method="post" action="/redeem" id="wait-form"><input type="hidden" name="code" value="${esc(code)}"><button class="v-btn">TRY NOW</button></form>
+</div>
+<script>(function(){ var n = 30, el = document.getElementById('wait-n'); var t = setInterval(function(){ n--; el.textContent = n; if (n <= 0) { clearInterval(t); document.getElementById('wait-form').submit(); } }, 1000); })();</script>`, { bodyClass: 'voucher' });
+}
+
+module.exports = { waitSync, connecting, useOnRouter, failed, handoffHtml, routersList, routerNew, routerEdit };

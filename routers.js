@@ -68,12 +68,14 @@ def({ id: 'mikrotik', name: 'MikroTik (RouterOS hotspot)', kind: 'radius', popul
   keep: ['link-login-only', 'link-login', 'link-orig', 'chap-id', 'chap-challenge', 'mac', 'ip', 'dst'],
   mac: q => q.mac, ip: q => q.ip,
   fields: [
-    { key: 'mode', label: 'How the router knows the codes', type: 'select', options: [['radius', 'RADIUS (recommended: works for codes sold online too)'], ['users', 'Hotspot users pushed to the router (REST API, RouterOS v7)']], default: 'radius' },
-    { key: 'api_url', label: 'Router REST API address (only for "users" mode)', placeholder: 'https://203.0.113.10:8443' },
-    { key: 'api_user', label: 'API username' }, { key: 'api_pass', label: 'API password', secret: true },
+    { key: 'mode', label: 'How the router knows the codes', type: 'select', options: [['sync', 'The router collects codes from Blue Hub every minute (recommended: works with Starlink, no extra server)'], ['radius', 'RADIUS (needs a server that can receive RADIUS)'], ['users', 'Hotspot users pushed to the router (REST API, RouterOS v7, router reachable from the internet)']], default: 'sync' },
+    { key: 'api_url', label: 'Router REST API address', placeholder: 'https://203.0.113.10:8443', showIf: ['mode', 'users'] },
+    { key: 'api_user', label: 'API username', showIf: ['mode', 'users'] }, { key: 'api_pass', label: 'API password', secret: true, showIf: ['mode', 'users'] },
   ],
-  needsRadius: s => s.mode !== 'users',
-  setup: c => [
+  needsRadius: s => (s.mode || 'radius') === 'radius',
+  routerStartsClock: s => s.mode === 'sync',      // the router reports who signed in; that starts the clock
+  wizard: s => s.mode === 'sync',
+  setup: c => c.s.mode === 'sync' ? [] : [
     `In WinBox: <b>IP → Hotspot → Server Profiles</b>, open your profile. Under <b>Login</b> tick <b>HTTP PAP</b> (and HTTP CHAP).`,
     c.s.mode === 'users' ? `Turn on the REST API (<b>IP → Services → www-ssl</b>) and make the router reachable from the internet, then fill in the API fields above. Each code is created as a hotspot user before the customer is let in.`
       : `Under <b>RADIUS</b> tick <b>Use RADIUS</b>. Then <b>RADIUS → +</b>: Service <b>hotspot</b>, Address <code>${c.radius.host}</code>, Secret <code>${c.radius.secret}</code>, Authentication port <code>${c.radius.port}</code>, Accounting port <code>${c.radius.port + 1}</code>. Set <b>System → Identity</b> to <code>${c.radius.nasId}</code> (sent as NAS-Identifier).`,
@@ -89,6 +91,7 @@ def({ id: 'mikrotik', name: 'MikroTik (RouterOS hotspot)', kind: 'radius', popul
     if (r.status >= 300 && !/already|exists/i.test(r.text)) throw new Error(`MikroTik API said ${r.status}: ${(r.json && (r.json.detail || r.json.message)) || r.text.slice(0, 120)}`);
   },
   async test(s) {
+    if (s.mode === 'sync') return 'Fetch mode: the light under "Set it up" shows whether the router is in touch. It turns green within a minute of running the setup script.';
     if (s.mode !== 'users') return 'RADIUS mode: nothing to test from here. Sign in once from the hotspot to check.';
     if (!s.api_url) throw new Error('Fill in the REST API address.');
     const r = await request(trimUrl(s.api_url) + '/rest/system/identity', { headers: { authorization: 'Basic ' + Buffer.from(`${s.api_user || ''}:${s.api_pass || ''}`).toString('base64') } });

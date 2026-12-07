@@ -154,6 +154,11 @@ function init(conn, settingDefaults) {
   addColumn(conn, 'batches', 'agent_id', 'INTEGER');
   addColumn(conn, 'plans', 'down_kbps', 'INTEGER');         // speed limits (NULL = no limit), sent to the router
   addColumn(conn, 'plans', 'up_kbps', 'INTEGER');
+  addColumn(conn, 'vouchers', 'revoked_at', 'TEXT');        // so routers that keep their own copy of codes can drop it
+  addColumn(conn, 'routers', 'sync_token', 'TEXT');         // MikroTik "fetch" mode: the router collects codes with this key
+  addColumn(conn, 'routers', 'sync_cursor', 'INTEGER NOT NULL DEFAULT 0');   // highest voucher id already sent to the router
+  addColumn(conn, 'routers', 'sync_at', 'TEXT');
+  addColumn(conn, 'routers', 'sync_info', 'TEXT');
   // Default settings, used when nothing has been saved yet. Admin changes override these.
   const ins = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingDefaults)) ins.run(k, v);
@@ -348,7 +353,7 @@ const api = {
     return { ok: true, firstUse: false, voucher: api.getVoucher(code) };
   },
 
-  revoke(id) { db.prepare('UPDATE vouchers SET revoked = 1 WHERE id = ?').run(id); },
+  revoke(id) { db.prepare('UPDATE vouchers SET revoked = 1, revoked_at = ? WHERE id = ?').run(nowIso(), id); },
   restore(id) { db.prepare('UPDATE vouchers SET revoked = 0 WHERE id = ?').run(id); },
   markSold(id) { db.prepare('UPDATE vouchers SET sold = 1, sold_at = ? WHERE id = ? AND sold = 0').run(nowIso(), id); },
   resetDevice(id) { db.prepare('UPDATE vouchers SET device_mac = NULL, device_ip = NULL WHERE id = ?').run(id); },
@@ -520,6 +525,23 @@ const api = {
     db.prepare(`UPDATE routers SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`).run(...keys.map(k => fields[k]), Number(id));
   },
   deleteRouter(id) { db.prepare('DELETE FROM routers WHERE id = ?').run(Number(id)); },
+  routerBySyncToken(token) { return token && /^[A-Za-z0-9_-]{20,60}$/.test(token) ? db.prepare('SELECT * FROM routers WHERE sync_token = ?').get(token) || null : null; },
+  setRouterSync(id, fields) {
+    const allowed = ['sync_token', 'sync_cursor', 'sync_at', 'sync_info'];
+    const keys = Object.keys(fields).filter(k => allowed.includes(k)); if (!keys.length) return;
+    db.prepare(`UPDATE routers SET ${keys.map(k => k + ' = ?').join(', ')} WHERE id = ?`).run(...keys.map(k => fields[k]), Number(id));
+  },
+  // Codes a router should hold: not disabled, not finished, newer than what it already has
+  vouchersForRouter(afterId, limit = 400) {
+    return db.prepare(`SELECT v.*, p.name AS plan_name, p.duration_minutes, p.data_limit_mb, p.down_kbps, p.up_kbps
+      FROM vouchers v JOIN plans p ON p.id = v.plan_id
+      WHERE v.id > ? AND v.revoked = 0 AND (v.expires_at IS NULL OR v.expires_at > ?) ORDER BY v.id LIMIT ?`).all(afterId, nowIso(), limit).map(decorate);
+  },
+  maxVoucherId() { return db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM vouchers').get().m; },
+  // Codes that stopped working since a time: their time ran out, or someone disabled them
+  vouchersEndedSince(since) {
+    return db.prepare(`SELECT code FROM vouchers WHERE (expires_at > ? AND expires_at <= ?) OR (revoked = 1 AND revoked_at > ?) LIMIT 2000`).all(since, nowIso(), since).map(r => r.code);
+  },
   touchRouter(id, event) { db.prepare('UPDATE routers SET last_seen_at = ?, last_event = ? WHERE id = ?').run(nowIso(), String(event || '').slice(0, 200), Number(id)); },
 
   // ---------- activity log ----------

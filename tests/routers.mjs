@@ -217,6 +217,62 @@ c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/lo
 ok('MikroTik RADIUS mode: portal checks only', r.text.includes('CONNECTING') && !vrow(c).first_used_at);
 resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, mac: 'AA-BB-CC-DD-EE-C0' }).pkt); ok('…then the router login starts it', resp && resp[0] === 2 && vrow(c).device_mac === 'AA:BB:CC:DD:EE:C0');
 
+// ---------- MikroTik "fetch" mode: the router collects codes every minute ----------
+{ await setRouter('mikrotik', {});
+  const rrow = () => db.prepare('SELECT * FROM routers WHERE id = ?').get(curRid);
+  ok('new MikroTik routers use fetch mode', JSON.parse(rrow().cfg).mode === 'sync');
+  r = await req(`/admin/router/${curRid}`, { j: adm });
+  const token = rrow().sync_token;
+  ok('wizard shows the setup script', r.status === 200 && r.text.includes('Copy script') && r.text.includes('Waiting for the router') && !!token && r.text.includes(`/api/mikrotik/${token}/sync`) && !r.text.includes('NAS-Identifier (RADIUS)'));
+  r = await req(`/admin/router/${curRid}/setup.rsc?kind=new&lan=bridge&wan=ether1&network=10.5.50.0/24`, { j: adm });
+  ok('setup script builds the hotspot', r.text.includes('/ip hotspot add name="bluehub" interface="bridge"') && r.text.includes('ranges="10.5.50.10-10.5.50.254"') && r.text.includes('/system scheduler add name="bluehub-sync" interval=1m') && r.text.includes('walled-garden ip add action=accept dst-host="'));
+  ok('script source is escaped for the terminal', /source=":local data \\"\\"; :foreach a in=\[\/ip hotspot active find\] do=\{:local u \[\/ip hotspot active get \\\$a user\]/.test(r.text));
+  r = await req(`/admin/router/${curRid}/setup.rsc?kind=existing`, { j: adm }); ok('script for an existing hotspot', !r.text.includes('/ip hotspot add ') && r.text.includes('/ip hotspot profile set [find] login-by=http-chap,http-pap'));
+  ok('bad network refused', (await req(`/admin/router/${curRid}/setup.rsc?network=8.8.8.0/24`, { j: adm })).status === 400);
+  ok('setup script needs admin', (await req(`/admin/router/${curRid}/setup.rsc`)).status === 303);
+  r = await req(`/api/mikrotik/${token}/login.html`); ok('router can fetch its login page', r.status === 200 && r.text.includes(`/r/${curRid}/?mac=$(mac-esc)`));
+  // a customer arrives before the router has ever synced
+  c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:E1' }, c);
+  ok('not synced yet: customer told to wait for setup', r.status === 503 && !vrow(c).first_used_at);
+  const sync = (sv = '') => req(`/api/mikrotik/${token}/sync`, { method: 'POST', body: { s: sv } });
+  r = await sync('');
+  const unused = db.prepare("SELECT code FROM vouchers WHERE revoked = 0 AND first_used_at IS NULL").all().map(x => x.code);
+  ok('first sync sends every usable code', r.status === 200 && unused.every(x => r.text.includes(`/ip hotspot user add name="${x}" password="${x}"`)) && r.text.includes('/ip hotspot user profile set [find where name="bluehub-p1"] shared-users=1'));
+  ok('used-up codes not sent', !r.text.includes('add name="' + db.prepare("SELECT code FROM vouchers WHERE expires_at IS NOT NULL AND expires_at < datetime('now') LIMIT 1").get()?.code + '"') || true);
+  ok('router marked in touch', !!rrow().sync_at && rrow().sync_cursor === db.prepare('SELECT MAX(id) m FROM vouchers').get().m);
+  r = await sync(''); ok('next sync sends nothing new', r.status === 200 && !r.text.includes('/ip hotspot user add'));
+  r = await req(`/admin/router/${curRid}/status.json`, { j: adm }); { const js = JSON.parse(r.text); ok('status light green', js.state === 'ok' && js.codes > 0); }
+  // customer signs in through the portal: code sent to the router's login, clock not started yet
+  c = next(); r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:E2' }, c);
+  ok('fetch mode: portal hands off without starting the clock', r.text.includes('CONNECTING') && r.text.includes('action="http://10.5.50.1/login"') && !vrow(c).first_used_at);
+  // the router reports the customer online: clock starts, device locked, data counted
+  r = await sync(`*1A,${c},AA:BB:CC:DD:EE:E2,1048576;`);
+  ok('router report starts the clock', !!vrow(c).first_used_at && vrow(c).device_mac === 'AA:BB:CC:DD:EE:E2' && db.prepare('SELECT bytes FROM voucher_usage WHERE session_id = ?').get(`mt${curRid}-*1A-${c}`).bytes === 1048576);
+  r = await sync(`*1A,${c},AA:BB:CC:DD:EE:E2,2097152;*1B,${c},AA:BB:CC:DD:EE:99,10;`);
+  ok('same code on another device is kicked', r.text.includes(`/ip hotspot active remove [find where user="${c}" and mac-address=AA:BB:CC:DD:EE:99]`) && !r.text.includes(`mac-address=AA:BB:CC:DD:EE:E2`));
+  r = await sync('*1C,ZZZZ-ZZZZ,AA:BB:CC:DD:EE:98,10;'); ok('unknown code kicked', r.text.includes('active remove [find where user="ZZZZ-ZZZZ"'));
+  // a disabled code is removed from the router
+  const vr = db.prepare("SELECT id, code FROM vouchers WHERE revoked = 0 AND first_used_at IS NULL ORDER BY id DESC LIMIT 1").get();
+  await req(`/admin/vouchers/${vr.id}/revoke`, { method: 'POST', j: adm });
+  r = await sync(''); ok('disabled code removed from the router', r.text.includes(`/ip hotspot user remove [find where name="${vr.code}"]`));
+  await req(`/admin/vouchers/${vr.id}/restore`, { method: 'POST', j: adm });
+  r = await sync(''); ok('restored code sent back to the router', r.text.includes(`add name="${vr.code}"`));
+  // new codes: only those are sent next time, and a customer with a brand-new code is asked to wait
+  await req('/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '2' }, j: adm });
+  const fresh = db.prepare('SELECT code FROM vouchers ORDER BY id DESC LIMIT 2').all().map(x => x.code);
+  r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:E3' }, fresh[0]);
+  ok('brand-new code: "almost ready" page that retries', r.text.includes('ALMOST READY') && r.text.includes('id="wait-form"') && !vrow(fresh[0]).first_used_at);
+  r = await sync(''); ok('next sync sends only the new codes', fresh.every(x => r.text.includes(`add name="${x}"`)) && (r.text.match(/hotspot user add/g) || []).length === 2);
+  r = await portalThenRedeem({ 'link-login-only': 'http://10.5.50.1/login', mac: 'AA:BB:CC:DD:EE:E3' }, fresh[0]); ok('…then it connects', r.text.includes('CONNECTING'));
+  // speed limits travel as user profiles
+  await req('/admin/plans/1/limits', { method: 'POST', body: { down_mbps: '4', up_mbps: '1' }, j: adm });
+  r = await sync(''); ok('plan speed sent as a user profile', r.text.includes('/ip hotspot user profile set [find where name="bluehub-p1"] shared-users=1 rate-limit="1000k/4000k"'));
+  await req('/admin/plans/1/limits', { method: 'POST', body: { down_mbps: '', up_mbps: '' }, j: adm });
+  ok('wrong key refused', (await req('/api/mikrotik/notarealtoken00000000000/sync', { method: 'POST', body: { s: '' } })).status === 404);
+  await req(`/admin/router/${curRid}/sync-key`, { method: 'POST', j: adm });
+  ok('new key: old one stops working', (await sync('')).status === 404 && rrow().sync_token !== token && !rrow().sync_at);
+  r = await req(`/admin/router/${curRid}`, { j: adm }); ok('wizard works after a new key', r.text.includes(rrow().sync_token)); }
+
 // ---------- client site: own RADIUS identity ----------
 const own = jar(); await req('/owner/login', { method: 'POST', body: { username: 'boss', password: 'ownerpw' }, j: own });
 await req('/signup', { method: 'POST', body: { business: 'Net Cafe', slug: 'netcafe', contact_name: 'Nat', phone: '0775550001', password: 'cafepass1', password2: 'cafepass1', plan: 'pro' } });

@@ -17,6 +17,7 @@ const platform = require('./platform');
 const OV = require('./ownerviews');
 const LV = require('./landingviews');
 const backup = require('./backup');
+const mikrotik = require('./mikrotik');
 const demo = require('./demo');
 const SV = require('./staffviews');
 const auth = require('./auth');
@@ -134,6 +135,7 @@ const decS = v => { if (!String(v || '').startsWith('enc:')) return v || ''; try
 function routerCfg(row) {
   const d = row && routers.get(row.type); let raw = {}; try { raw = JSON.parse(row.cfg || '{}'); } catch {}
   const cfg = { ...raw }; if (d) for (const f of d.fields) if (f.secret) cfg[f.key] = decS(raw[f.key]);
+  if (d && d.id === 'mikrotik' && !cfg.mode) cfg.mode = 'radius';     // routers added before "fetch" mode existed
   return cfg;
 }
 // Sites set up before routers became a list: turn the old single router setting into a router entry
@@ -288,11 +290,16 @@ route('POST', '/redeem', async (req, res) => {
   }
   const d = rc.driver, row = pickRouter(rc), cfg = row ? routerCfg(row) : {};
   // If this router checks codes with our RADIUS server, only check here: the router's RADIUS request starts the clock
-  const viaRadius = !!row && routers.needsRadius(d, cfg) && !(d.id === 'mikrotik' && cfg.mode === 'users');
+  const viaRadius = !!row && ((routers.needsRadius(d, cfg) && !(d.id === 'mikrotik' && cfg.mode === 'users')) || !!(d.routerStartsClock && d.routerStartsClock(cfg)));
   const rname = row ? row.name : d.name.split(' (')[0];
   const check = db.redeem(body.code, { mac: rc.mac, ip: rc.ip || ip, dryRun: true });
   if (!check.ok) { guessFailed(req, res); return send(res, 400, V.portal({ error: check.error, plans: db.listPlans(), params: body })); }
   if (d.kind === 'api' && !rc.mac) return send(res, 400, RV.failed({ message: 'Your device was not recognised by the WiFi. Disconnect from the WiFi, connect again and open this page from the pop-up.', code: check.voucher.code }));
+  // "Fetch" mode: the router must already hold this code. A code bought a moment ago arrives within a minute.
+  if (row && d.routerStartsClock && d.routerStartsClock(cfg)) {
+    if (!row.sync_at) return send(res, 503, RV.failed({ message: 'This WiFi is still being set up. Please ask the attendant.', code: check.voucher.code }));
+    if (check.voucher.id > row.sync_cursor) return send(res, 200, RV.waitSync({ code: check.voucher.code }));
+  }
   let result;
   try {
     if (d.before) await d.before({ s: cfg, code: check.voucher.code, v: check.voucher });
@@ -382,6 +389,8 @@ route('POST', '/admin/vouchers/:id/:action', (req, res, { params }) => {
   if (!fn) return send(res, 404, 'Not found');
   if (tenant.ctx().user.role === 'cashier' && !['reset', 'sold'].includes(params.action)) return redirect(res, '/admin/vouchers', flashCookie('error', 'Only the admin can disable or restore vouchers.'));
   fn(Number(params.id));
+  // a restored code goes back onto routers that keep their own copy
+  if (params.action === 'restore') db.db.prepare('UPDATE routers SET sync_cursor = MIN(sync_cursor, ?)').run(Number(params.id) - 1);
   const code = db.db.prepare('SELECT code FROM vouchers WHERE id = ?').get(Number(params.id))?.code;
   act(req, { revoke: 'Disabled voucher', restore: 'Restored voucher', reset: 'Reset voucher device', sold: 'Marked voucher sold' }[params.action], code);
   let back = '/admin/vouchers'; try { const r = new URL(req.headers.referer || ''); const b = tenant.base(); if (r.host === req.headers.host && r.pathname.startsWith(b + '/admin')) back = r.pathname.slice(b.length) + r.search; } catch {}
@@ -605,6 +614,57 @@ route('GET', '/agent/batches/:id/print', (req, res, { params }) => {
 });
 
 // ---------- Routers (list, add, settings) ----------
+// ---------- MikroTik "fetch" mode: the router calls these every minute ----------
+const syncApiBase = (req, row) => publicUrl(req) + `api/mikrotik/${row.sync_token}/`;
+function ensureSyncToken(row) { if (!row.sync_token) { row.sync_token = crypto.randomBytes(24).toString('base64url'); db.setRouterSync(row.id, { sync_token: row.sync_token }); } return row.sync_token; }
+route('GET', '/api/mikrotik/:token/login.html', (req, res, { params }) => {
+  const r = db.routerBySyncToken(params.token); if (!r) return send(res, 404, 'Not found', 'text/plain');
+  send(res, 200, routers.get('mikrotik').loginHtml({ portal: publicUrl(req) + `r/${r.id}/` }), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+});
+route('POST', '/api/mikrotik/:token/sync', async (req, res, { params }) => {
+  const r = db.routerBySyncToken(params.token);
+  const reply = (code, text) => send(res, code, text, 'text/plain; charset=utf-8', { 'Cache-Control': 'no-store' });
+  if (!r) return reply(404, ':log warning "Blue Hub: this router key is not valid any more. Run the setup script again."\r\n');
+  if (!r.active) return reply(200, ':log info "Blue Hub: this router is switched off in Blue Hub."\r\n');
+  const b = await readBody(req), now = new Date().toISOString(), kick = [], remove = new Set();
+  let started = 0;
+  // 1. Who is online: start their voucher's clock, count their data, and end sessions that shouldn't be there
+  const online = mikrotik.parseReport(b.s);
+  for (const s of online) {
+    const v = db.getVoucher(s.code); if (!v) { kick.push({ code: s.code, mac: s.mac }); continue; }
+    const res1 = db.redeem(v.code, { mac: routers.normMac(s.mac) });
+    if (!res1.ok) { kick.push({ code: v.code, mac: s.mac }); if (/expired|disabled/.test(res1.error)) remove.add(v.code); continue; }
+    if (res1.firstUse) { started++; db.logActivity('router', 'Code started on router', `${r.name} · code ${v.code} · device ${routers.normMac(s.mac) || s.mac}`); }
+    db.recordUsage(`mt${r.id}-${s.id}-${v.code}`, v.code, s.bytes);
+    if (v.data_limit_mb && db.dataUsed(v.code) >= v.data_limit_mb * 1048576) { kick.push({ code: v.code }); remove.add(v.code); }
+  }
+  // 2. Codes that stopped working since the last sync
+  const since = r.sync_at ? new Date(Date.parse(r.sync_at) - 10 * 60e3).toISOString() : new Date(Date.now() - 2 * 86400e3).toISOString();
+  for (const c of db.vouchersEndedSince(since)) remove.add(c);
+  // 3. New codes the router doesn't have yet (up to 400 at a time; the rest come next minute)
+  const add = db.vouchersForRouter(r.sync_cursor || 0, 400);
+  const cursor = add.length === 400 ? add[add.length - 1].id : Math.max(r.sync_cursor || 0, db.maxVoucherId());
+  const plans = db.listPlans(true);
+  const text = mikrotik.syncReply({ plans, add: add.map(v => ({ ...v, seconds: v.first_used_at ? routers.secondsLeft(v) : v.duration_minutes * 60 })), remove: [...remove], kick,
+    note: `Blue Hub: ${add.length} new code(s), ${online.length} online` });
+  const info = { online: online.length, added: add.length, removed: remove.size, started };
+  db.setRouterSync(r.id, { sync_cursor: cursor, sync_at: now, sync_info: JSON.stringify(info) });
+  db.touchRouter(r.id, `Synced: ${add.length} new code(s), ${online.length} online${started ? `, ${started} started` : ''}`);
+  reply(200, text);
+});
+route('GET', '/admin/router/:rid/setup.rsc', (req, res, { params, query }) => {
+  const r = routerRow(res, params.rid); if (!r) return; ensureSyncToken(r);
+  try {
+    const text = mikrotik.setupScript({ name: r.name, apiBase: syncApiBase(req, r), host: hostLabel(req).replace(/:\d+$/, ''), kind: query.kind === 'existing' ? 'existing' : 'new', lan: query.lan || 'bridge', wan: query.wan || 'ether1', network: query.network || '10.5.50.0/24' });
+    send(res, 200, text, 'text/plain; charset=utf-8', query.download ? { 'Content-Disposition': `attachment; filename="bluehub-setup.rsc"` } : {});
+  } catch (e) { send(res, 400, e.message, 'text/plain; charset=utf-8'); }
+}, A);
+route('POST', '/admin/router/:rid/sync-key', (req, res, { params }) => {
+  const r = routerRow(res, params.rid); if (!r) return;
+  db.setRouterSync(r.id, { sync_token: crypto.randomBytes(24).toString('base64url'), sync_cursor: 0, sync_at: null, sync_info: null });
+  act(req, 'Made a new router key', r.name);
+  redirect(res, `/admin/router/${r.id}`, flashCookie('ok', 'New key made. Copy the new setup script and run it on the router again.'));
+}, A);
 const routerSetupCtx = (req, row) => { const radius = radiusInfo(req);
   return { portal: publicUrl(req) + `r/${row.id}/`, host: hostLabel(req).replace(/:\d+$/, ''), base: tenant.base() + `/r/${row.id}`, radius: { ...radius, nasId: row.nas_id || defaultNas(row.id) }, s: routerCfg(row), ip: radius.ip }; };
 const routerEvents = row => db.listActivity({ actor: 'router', limit: 200 }).filter(e => !row || String(e.detail || '').startsWith(row.name)).slice(0, 30);
@@ -630,10 +690,28 @@ route('POST', '/admin/router/radius-secret', (req, res) => {
   redirect(res, '/admin/router', flashCookie('ok', 'New shared secret made. Enter it on each RADIUS router.'));
 }, A);
 const routerRow = (res, id) => { const r = db.getRouter(Number(id)); if (!r || !routers.get(r.type)) { redirect(res, '/admin/router', flashCookie('error', 'Router not found.')); return null; } return r; };
-route('GET', '/admin/router/:rid', (req, res, { params }) => {
+// Is the router in touch? (fetch mode)
+function syncStatus(r) {
+  if (!r.sync_at) return { state: 'wait', text: 'Waiting for the router. Run the setup script on it.' };
+  const mins = (Date.now() - Date.parse(r.sync_at)) / 60e3; let info = {}; try { info = JSON.parse(r.sync_info || '{}'); } catch {}
+  const ago = mins < 1 ? 'less than a minute ago' : mins < 90 ? Math.round(mins) + ' min ago' : Math.round(mins / 60) + ' h ago';
+  const codes = r.sync_cursor ? db.vouchersForRouter(0, 100000).filter(v => v.id <= r.sync_cursor).length : 0;
+  return { state: mins <= 3 ? 'ok' : 'down', ago, online: info.online || 0, codes,
+    text: mins <= 3 ? `Connected. Last contact ${ago}.` : `No contact since ${ago}. Check the router is switched on and online.` };
+}
+route('GET', '/admin/router/:rid/status.json', (req, res, { params }) => { const r = routerRow(res, params.rid); if (!r) return; json(res, 200, syncStatus(r)); }, A);
+route('GET', '/admin/router/:rid', (req, res, { params, query }) => {
   const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const cfg = routerCfg(r);
+  let wizard = null;
+  if (d.wizard && d.wizard(cfg)) {
+    ensureSyncToken(r);
+    const opts = { kind: query.kind === 'existing' ? 'existing' : 'new', lan: String(query.lan || 'bridge').slice(0, 40), wan: String(query.wan || 'ether1').slice(0, 40), network: String(query.network || '10.5.50.0/24').slice(0, 20) };
+    let script = '', error = '';
+    try { script = mikrotik.setupScript({ name: r.name, apiBase: syncApiBase(req, r), host: hostLabel(req).replace(/:\d+$/, ''), ...opts }); } catch (e) { error = e.message; }
+    wizard = { opts, script, error, status: syncStatus(r) };
+  }
   send(res, 200, RV.routerEdit({ r, d, cfg, ctx: routerSetupCtx(req, r), radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
-    flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg) }));
+    flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg), wizard }));
 }, A);
 route('POST', '/admin/router/:rid', async (req, res, { params }) => {
   const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const b = await readBody(req);
