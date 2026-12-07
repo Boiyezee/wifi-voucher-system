@@ -1301,3 +1301,20 @@ label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.chec
 @media (max-width:560px){.lp-bubble{left:52%;top:-.2rem;font-size:.82rem;padding:.6rem .85rem}}
 @media (prefers-reduced-motion: reduce){.lp-bubble span{transition:none}}
 @media (max-width:560px){.lp-hero-art .lp-float-a{top:12.5rem;left:-.5rem}.lp-hero-art .lp-float-b{top:17rem;right:-.5rem}}
+
+/* ---------- router carousel ("Works with") ---------- */
+.lp-sr{position:absolute !important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lp-strip{max-width:none;padding:3rem 0 1rem}
+.lp-strip h2{padding:0 1.5rem}
+.lp-marquee{position:relative;overflow:hidden;max-width:1180px;margin:0 auto .9rem;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
+.lp-strip .lp-marquee ul.lp-mq-track{display:flex;flex-wrap:nowrap;gap:1rem;width:max-content;justify-content:flex-start;animation:lpMarquee 38s linear infinite}
+.lp-marquee-rev ul.lp-mq-track{animation-direction:reverse;animation-duration:44s}
+.lp-marquee:hover ul.lp-mq-track{animation-play-state:paused}
+.lp-strip .lp-marquee li{display:flex;align-items:center;gap:.6rem;background:#fff;border:1px solid #e3e5f0;border-radius:18px;padding:1rem 1.6rem;font-size:1.12rem;font-weight:800;letter-spacing:-.01em;color:#8a8ea8;white-space:nowrap;transition:color .2s,border-color .2s,transform .2s}
+.lp-strip .lp-marquee li:hover{color:#020560;border-color:#020560;transform:translateY(-2px)}
+.lp-mq-ico{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:#f0f1f8;color:#a3a6bd;transition:background .2s,color .2s}
+.lp-marquee li:hover .lp-mq-ico{background:#ffcc00;color:#020560}
+.lp-strip-note{margin:.6rem auto 0;text-align:center;color:#6b6f8a;font-size:.92rem;padding:0 1.5rem}
+@keyframes lpMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (max-width:560px){.lp-strip .lp-marquee li{padding:.75rem 1.1rem;font-size:.98rem}.lp-marquee{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}}
+@media (prefers-reduced-motion: reduce){.lp-strip .lp-marquee ul.lp-mq-track{animation:none;flex-wrap:wrap;width:auto;justify-content:center}.lp-marquee{-webkit-mask-image:none;mask-image:none}.lp-marquee ul.lp-mq-track li:nth-child(n+7){display:none}}

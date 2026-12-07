@@ -93,7 +93,12 @@ ${lpNav('')}
 
 <section class="lp-strip" id="routers" aria-labelledby="lp-routers-h">
   <h2 id="lp-routers-h">Works with the routers you already use</h2>
-  <ul>${ROUTERS.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+  <ul class="lp-sr">${ROUTERS.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+  ${[ROUTERS.slice(0, 6), ROUTERS.slice(6)].map((row, n) => {
+    const item = r => `<li><span class="lp-mq-ico">${svg('wifi', 18)}</span>${esc(r)}</li>`;
+    return `<div class="lp-marquee${n ? ' lp-marquee-rev' : ''}" aria-hidden="true"><ul class="lp-mq-track">${row.map(item).join('')}${row.map(item).join('')}${row.map(item).join('')}${row.map(item).join('')}</ul></div>`;
+  }).join('')}
+  <p class="lp-strip-note">Built-in support. Add your router in your admin area by typing in its details.</p>
 </section>
 
 <section class="lp-sec lp-demo" id="demo">
@@ -194,7 +199,7 @@ ${OV.SLUG_SCRIPT}
     setTimeout(function(){ li = (li + 1) % lines.length; bubble.textContent = lines[li]; bubble.classList.remove('out'); }, 260);
   }, 3600);
   // reveal on scroll, staggered inside each group
-  var groups = ['.lp-strip li', '.lp-sec-head', '.lp-demo-card', '.lp-bento > *', '.lp-tabs', '.lp-pane:not([hidden])', '.lp-steps > *', '.lp-plan', '.lp-faq details', '.lp-faq-more', '.lp-join-copy', '.lp-join .su-card', '.lp-foot > *'];
+  var groups = ['.lp-sec-head', '.lp-demo-card', '.lp-bento > *', '.lp-tabs', '.lp-pane:not([hidden])', '.lp-steps > *', '.lp-plan', '.lp-faq details', '.lp-faq-more', '.lp-join-copy', '.lp-join .su-card', '.lp-foot > *'];
   groups.forEach(function(sel){ document.querySelectorAll(sel).forEach(function(el, i){ el.classList.add('rv'); el.style.setProperty('--d', Math.min(i, 8) * 70 + 'ms'); }); });
   var io = new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); if (e.target.classList.contains('lp-plan')) countUp(e.target); } }); }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
   document.querySelectorAll('.rv').forEach(function(el){ io.observe(el); });
