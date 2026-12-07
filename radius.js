@@ -6,7 +6,10 @@ const dgram = require('node:dgram');
 const crypto = require('node:crypto');
 
 const T = { USER_NAME: 1, USER_PASSWORD: 2, CHAP_PASSWORD: 3, NAS_IP: 4, REPLY_MESSAGE: 18, SESSION_TIMEOUT: 27, IDLE_TIMEOUT: 28,
-  CALLING_STATION_ID: 31, NAS_IDENTIFIER: 32, ACCT_STATUS_TYPE: 40, ACCT_INTERIM: 85, CHAP_CHALLENGE: 60, MESSAGE_AUTHENTICATOR: 80, FRAMED_IP: 8 };
+  CALLING_STATION_ID: 31, NAS_IDENTIFIER: 32, ACCT_STATUS_TYPE: 40, ACCT_INTERIM: 85, CHAP_CHALLENGE: 60, MESSAGE_AUTHENTICATOR: 80, FRAMED_IP: 8,
+  VSA: 26, ACCT_INPUT_OCTETS: 42, ACCT_OUTPUT_OCTETS: 43, ACCT_SESSION_ID: 44, ACCT_INPUT_GW: 52, ACCT_OUTPUT_GW: 53 };
+// Vendor numbers for the speed / data attributes most hotspot routers understand
+const VENDOR = { MIKROTIK: 14988, WISPR: 14122, CHILLI: 14559 };
 const CODE = { ACCESS_REQUEST: 1, ACCESS_ACCEPT: 2, ACCESS_REJECT: 3, ACCOUNTING_REQUEST: 4, ACCOUNTING_RESPONSE: 5 };
 const md5 = (...b) => crypto.createHash('md5').update(Buffer.concat(b.map(x => Buffer.isBuffer(x) ? x : Buffer.from(x)))).digest();
 
@@ -87,7 +90,7 @@ function start({ port, host = '0.0.0.0', findSite, authorize, onAccounting = () 
         const commit = await site.run(() => authorize(user, mac, ip, true));   // now start the clock / bind the device
         if (!commit.ok) { log('reject', { user, why: commit.error, nasId }, site); return reply(CODE.ACCESS_REJECT, [attr(T.REPLY_MESSAGE, commit.error)]); }
         log('accept', { user, mac, nasId, seconds: commit.seconds }, site);
-        return reply(CODE.ACCESS_ACCEPT, [attr(T.SESSION_TIMEOUT, u32(commit.seconds)), attr(T.ACCT_INTERIM, u32(300)), attr(T.REPLY_MESSAGE, 'Welcome')]);
+        return reply(CODE.ACCESS_ACCEPT, [attr(T.SESSION_TIMEOUT, u32(commit.seconds)), attr(T.ACCT_INTERIM, u32(300)), attr(T.REPLY_MESSAGE, 'Welcome'), ...limitAttrs(commit)]);
       }
       const why = r.ok ? 'Wrong password for this code' : r.error;
       log('reject', { user, mac, why, nasId }, site);
@@ -101,7 +104,9 @@ function start({ port, host = '0.0.0.0', findSite, authorize, onAccounting = () 
     // Accounting requests are signed with the shared secret: check it before answering
     const p = Buffer.from(req.raw); p.fill(0, 4, 20);
     if (!md5(p, Buffer.from(site.secret)).equals(req.authenticator)) return log('reject', { why: 'accounting with wrong secret' }, site);
-    const st = req.get(T.ACCT_STATUS_TYPE); try { onAccounting({ site, user: (req.get(T.USER_NAME) || '').toString(), status: st ? st.readUInt32BE(0) : 0 }); } catch {}
+    const st = req.get(T.ACCT_STATUS_TYPE), n = t => { const b = req.get(t); return b && b.length === 4 ? b.readUInt32BE(0) : 0; };
+    const bytes = (n(T.ACCT_INPUT_GW) + n(T.ACCT_OUTPUT_GW)) * 4294967296 + n(T.ACCT_INPUT_OCTETS) + n(T.ACCT_OUTPUT_OCTETS);
+    try { onAccounting({ site, user: (req.get(T.USER_NAME) || '').toString(), status: st ? st.readUInt32BE(0) : 0, sessionId: (req.get(T.ACCT_SESSION_ID) || '').toString(), bytes }); } catch {}
     const r = Buffer.concat([Buffer.from([CODE.ACCOUNTING_RESPONSE, req.id, 0, 20]), req.authenticator]);
     md5(r, Buffer.from(site.secret)).copy(r, 4);
     acct.send(r, rinfo.port, rinfo.address);
@@ -111,4 +116,24 @@ function start({ port, host = '0.0.0.0', findSite, authorize, onAccounting = () 
   return { close: () => { try { auth.close(); acct.close(); } catch {} } };
 }
 
-module.exports = { start, parse, attr, build, encodePap, decodePap, md5, T, CODE };
+const vsa = (vendor, type, value) => { const v = Buffer.isBuffer(value) ? value : Buffer.from(String(value)); return attr(T.VSA, Buffer.concat([u32(vendor), Buffer.from([type, v.length + 2]), v])); };
+// Speed and data limits in the attributes MikroTik, CoovaChilli and WISPr routers read
+function limitAttrs({ down_kbps, up_kbps, data_left_bytes } = {}) {
+  const out = [];
+  if (down_kbps || up_kbps) {
+    out.push(vsa(VENDOR.MIKROTIK, 8, `${up_kbps ? up_kbps + 'k' : '0'}/${down_kbps ? down_kbps + 'k' : '0'}`));   // Mikrotik-Rate-Limit: upload/download
+    if (up_kbps) out.push(vsa(VENDOR.WISPR, 7, u32(Math.min(up_kbps * 1000, 4294967295))));      // WISPr-Bandwidth-Max-Up (bit/s)
+    if (down_kbps) out.push(vsa(VENDOR.WISPR, 8, u32(Math.min(down_kbps * 1000, 4294967295))));  // WISPr-Bandwidth-Max-Down
+    if (up_kbps) out.push(vsa(VENDOR.CHILLI, 4, u32(Math.min(up_kbps * 1000, 4294967295))));     // ChilliSpot-Bandwidth-Max-Up
+    if (down_kbps) out.push(vsa(VENDOR.CHILLI, 5, u32(Math.min(down_kbps * 1000, 4294967295))));  // ChilliSpot-Bandwidth-Max-Down
+  }
+  if (data_left_bytes > 0) {
+    const b = Math.floor(data_left_bytes), lo = b % 4294967296, hi = Math.floor(b / 4294967296);
+    out.push(vsa(VENDOR.MIKROTIK, 17, u32(lo)));                                  // Mikrotik-Total-Limit
+    if (hi) out.push(vsa(VENDOR.MIKROTIK, 18, u32(hi)));                          // Mikrotik-Total-Limit-Gigawords
+    out.push(vsa(VENDOR.CHILLI, 3, u32(Math.min(b, 4294967295))));                // ChilliSpot-Max-Total-Octets
+  }
+  return out;
+}
+
+module.exports = { start, parse, attr, build, encodePap, decodePap, md5, limitAttrs, vsa, VENDOR, T, CODE };

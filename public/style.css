@@ -1318,3 +1318,16 @@ label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.chec
 @keyframes lpMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media (max-width:560px){.lp-strip .lp-marquee li{padding:.75rem 1.1rem;font-size:.98rem}.lp-marquee{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}}
 @media (prefers-reduced-motion: reduce){.lp-strip .lp-marquee ul.lp-mq-track{animation:none;flex-wrap:wrap;width:auto;justify-content:center}.lp-marquee{-webkit-mask-image:none;mask-image:none}.lp-marquee ul.lp-mq-track li:nth-child(n+7){display:none}}
+
+/* ---------- plan speed & data limits ---------- */
+.limit-row{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.unit-input{display:flex;align-items:center;gap:.4rem}.unit-input input{flex:1;min-width:0}.unit-input span{color:var(--muted);font-weight:600;font-size:.9rem}
+.plan-limits summary{cursor:pointer;color:#020560;font-weight:700;font-size:.85rem;margin-top:.3rem}
+.plan-limits[open]{min-width:260px}.plan-limits form{margin-top:.6rem}
+.plans-note{padding:.8rem 1rem 1rem;margin:0}
+.v-prices li span small{display:block;font-size:.75rem;font-weight:600;opacity:.7;margin-top:.1rem}
+@media (max-width:560px){.limit-row{grid-template-columns:1fr}}
+.plan-limits[open]{min-width:0}.plan-limits .limit-row{grid-template-columns:1fr;gap:0}
+.plan-limits .unit-input input{max-width:110px}
+.table-card{overflow-x:auto}
+td:has(> .plan-limits){white-space:normal;min-width:170px;max-width:230px}

@@ -13,6 +13,19 @@ const isCashier = () => (tenant.ctx().user || {}).role === 'cashier';
 const telHref = n => { const d = String(n || '').replace(/[^\d+]/g, ''); return 'tel:' + (d.startsWith('+') ? d : d.startsWith('0') ? '+231' + d.slice(1) : d); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${brand.get().currency} ${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+// "5 Mbps down · 1 Mbps up · 2 GB" (empty when the plan has no limits)
+const fmtMbps = k => { const m = k / 1000; return (m >= 10 || Number.isInteger(m) ? Math.round(m) : m.toFixed(1)) + ' Mbps'; };
+const fmtData = mb => mb >= 1024 ? (mb % 1024 === 0 ? mb / 1024 : (mb / 1024).toFixed(1)) + ' GB' : mb + ' MB';
+const fmtLimits = p => [p.down_kbps && fmtMbps(p.down_kbps) + ' down', p.up_kbps && fmtMbps(p.up_kbps) + ' up', p.data_limit_mb && fmtData(p.data_limit_mb)].filter(Boolean).join(' · ');
+function limitFields(p) {
+  const gb = p.data_limit_mb && p.data_limit_mb % 1024 === 0;
+  return `<div class="limit-row">
+    <label>Download speed<span class="unit-input"><input type="number" name="down_mbps" min="0.1" max="10000" step="0.1" value="${p.down_kbps ? p.down_kbps / 1000 : ''}" placeholder="No limit"><span>Mbps</span></span></label>
+    <label>Upload speed<span class="unit-input"><input type="number" name="up_mbps" min="0.1" max="10000" step="0.1" value="${p.up_kbps ? p.up_kbps / 1000 : ''}" placeholder="No limit"><span>Mbps</span></span></label>
+  </div>
+  <label>Data limit<span class="row"><input type="number" name="data_amount" min="1" step="any" value="${p.data_limit_mb ? (gb ? p.data_limit_mb / 1024 : p.data_limit_mb) : ''}" placeholder="No limit">
+    <select name="data_unit"><option value="GB"${gb || !p.data_limit_mb ? ' selected' : ''}>GB</option><option value="MB"${p.data_limit_mb && !gb ? ' selected' : ''}>MB</option></select></span></label>`;
+}
 const fmtDuration = m => m % 43200 === 0 ? `${m / 43200} month${m > 43200 ? 's' : ''}`
   : m % 10080 === 0 ? `${m / 10080} week${m > 10080 ? 's' : ''}`
   : m % 1440 === 0 ? `${m / 1440} day${m > 1440 ? 's' : ''}`
@@ -160,7 +173,7 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  MASCOT_V, telHref, demoBlocked,
+  fmtLimits, MASCOT_V, telHref, demoBlocked,
   isCashier,
   // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
   actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; if (a === 'router') return 'Router'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },
@@ -201,7 +214,7 @@ ${payMethods.length ? `<div class="v-buy">
 </div>
 <div class="v-col v-col-side">
 ${plans.length ? `<div class="v-prices"><h3>Prices</h3><ul>${plans.map(p =>
-  `<li><span>${esc(p.name)}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
+  `<li><span>${esc(p.name)}${fmtLimits(p) ? `<small>${esc(fmtLimits(p).replace(' down', '').replace(/ · [\d.]+ Mbps up/, ''))}</small>` : ''}</span><b>${money(p.price)}</b></li>`).join('')}</ul>
   <p>${payMethods.length ? 'Pay with mobile money, or buy' : 'Buy'} a voucher from our attendant.</p></div>` : ''}
 <div class="v-contact">
   <p>Need a voucher or help? Contact us on <b>${esc(brand.get().contact_local)}</b></p>
@@ -347,6 +360,8 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     <span class="v-pill ${voucher.status}">${label[voucher.status]}</span>
     <p class="v-sub"><b>${esc(voucher.plan_name)}</b></p>
     ${voucher.status === 'active' ? `<div class="v-timer">${fmtRemaining(voucher.remaining_seconds)}</div><p class="v-sub">left · expires ${fmtDate(voucher.expires_at)}</p>` : ''}
+    ${voucher.data_limit_mb && voucher.status !== 'expired' ? `<p class="v-sub">Data: <b>${fmtData(Math.max(0, voucher.data_limit_mb - (voucher.data_used_mb || 0)))}</b> left of ${fmtData(voucher.data_limit_mb)}</p>` : ''}
+    ${fmtLimits(voucher) ? `<p class="v-small">${esc(fmtLimits(voucher))}</p>` : ''}
     ${voucher.status === 'unused' ? `<p class="v-sub">The clock starts when you first connect.</p>` : ''}
     ${voucher.status === 'expired' ? `<p class="v-sub">Expired ${fmtDate(voucher.expires_at)}</p>` : ''}
   </div>` : ''}
@@ -461,18 +476,22 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
 <h1>Plans</h1>
 <div class="grid2">
 <div class="card table-card"><table>
-<thead><tr><th>Name</th><th>Duration</th><th>Price</th><th>Data cap</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th>Name</th><th>Duration</th><th>Price</th><th>Speed &amp; data</th><th>Status</th><th></th></tr></thead>
 <tbody>${plans.map(p => `<tr><td>${esc(p.name)}</td><td>${fmtDuration(p.duration_minutes)}</td><td>${money(p.price)}</td>
-<td>${p.data_limit_mb ? p.data_limit_mb + ' MB' : 'Unlimited'}</td><td>${p.active ? badge('active') : badge('revoked').replace('revoked', 'hidden')}</td>
+<td class="small">${fmtLimits(p) || '<span class="muted">No limits</span>'}
+  <details class="plan-limits"><summary>Edit limits</summary>
+  <form method="post" action="/admin/plans/${p.id}/limits" class="stack">${limitFields(p)}<button class="btn primary">Save limits</button></form></details></td>
+<td>${p.active ? badge('active') : badge('revoked').replace('revoked', 'hidden')}</td>
 <td><form method="post" action="/admin/plans/${p.id}/toggle"><button class="link">${p.active ? 'Hide' : 'Show'}</button></form></td></tr>`).join('')}</tbody>
-</table></div>
+</table>
+<p class="small muted plans-note">Speed and data limits are sent to MikroTik, UniFi and any router that signs customers in with RADIUS. For other routers, set the limits on the router itself.</p></div>
 <section class="card"><h2>Add plan</h2>
 <form method="post" action="/admin/plans" class="stack">
   <label>Name<input name="name" placeholder="e.g. 3 Hours" required></label>
   <label>Duration<span class="row"><input type="number" name="duration" min="1" value="3" required>
     <select name="unit"><option value="60">hours</option><option value="1">minutes</option><option value="1440">days</option><option value="10080">weeks</option><option value="43200">months (30d)</option></select></span></label>
   <label>Price (${brand.get().currency})<input type="number" step="0.01" min="0" name="price" required></label>
-  <label>Data cap MB (optional)<input type="number" min="1" name="data_limit_mb" placeholder="Unlimited"></label>
+  ${limitFields({})}
   <button class="btn primary">Add plan</button>
 </form></section></div>`, { admin: true, flash });
   },

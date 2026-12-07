@@ -177,6 +177,32 @@ resp = await radiusSend(RPORT, accessRequest({ user: c, chap: c, mac: 'AA-BB-CC-
   md5(p, secret).copy(p, 4); const reqAuth = p.subarray(4, 20); resp = await radiusSend(RPORT + 1, p);
   ok('RADIUS accounting answered with valid authenticator', resp && resp[0] === 5 && validReply(resp, Buffer.from(reqAuth))); }
 ok('RADIUS events logged', (await req('/admin/router', { j: adm })).text.includes('RADIUS: code accepted'));
+// ---- speed & data limits per plan ----
+{ await req('/admin/plans/1/limits', { method: 'POST', body: { down_mbps: '5', up_mbps: '1', data_amount: '1', data_unit: 'GB' }, j: adm });
+  const pl = db.prepare('SELECT * FROM plans WHERE id = 1').get();
+  ok('plan limits saved', pl.down_kbps === 5000 && pl.up_kbps === 1000 && pl.data_limit_mb === 1024);
+  ok('plans page shows limits', (await req('/admin/plans', { j: adm })).text.includes('5 Mbps down · 1 Mbps up · 1 GB'));
+  ok('portal price list shows limits', (await req('/')).text.includes('5 Mbps · 1 GB'));
+  const vsas = buf => { const out = []; let i = 20; while (i < buf.length) { if (buf[i] === 26) { const v = buf.subarray(i + 2, i + buf[i + 1]); out.push({ vendor: v.readUInt32BE(0), type: v[4], value: v.subarray(6, 4 + v[5]) }); } i += buf[i + 1]; } return out; };
+  const lc = next(); resp = await radiusSend(RPORT, accessRequest({ user: lc, password: lc, mac: 'AA-BB-CC-DD-EE-C1' }).pkt);
+  const vs = resp ? vsas(resp) : []; const find = (v, t) => (vs.find(x => x.vendor === v && x.type === t) || {}).value;
+  ok('RADIUS: MikroTik rate limit sent', resp && resp[0] === 2 && String(find(14988, 8)) === '1000k/5000k');
+  ok('RADIUS: WISPr speeds sent', find(14122, 8) && find(14122, 8).readUInt32BE(0) === 5000000 && find(14122, 7).readUInt32BE(0) === 1000000);
+  ok('RADIUS: data limit sent', find(14988, 17) && find(14988, 17).readUInt32BE(0) === 1073741824 && find(14559, 3).readUInt32BE(0) === 1073741824);
+  const acct = (sid, inB, outB) => { const u = n => { const x = Buffer.alloc(4); x.writeUInt32BE(n); return x; };
+    const att = Buffer.concat([A(1, lc), A(32, 'bluehub'), A(40, u(3)), A(44, sid), A(42, u(inB)), A(43, u(outB))]); const p = Buffer.concat([Buffer.from([4, 11, 0, 0]), Buffer.alloc(16), att]); p.writeUInt16BE(p.length, 2);
+    md5(p, secret).copy(p, 4); return radiusSend(RPORT + 1, p); };
+  await acct('sess-1', 300 * 1048576, 200 * 1048576);
+  await acct('sess-1', 100 * 1048576, 100 * 1048576);          // an older, smaller total must not lower it
+  ok('data use recorded from accounting', db.prepare('SELECT bytes FROM voucher_usage WHERE session_id = ?').get('sess-1').bytes === 500 * 1048576);
+  ok('status page shows data left', (await req('/status?code=' + lc)).text.includes('524 MB</b> left of 1 GB'));
+  resp = await radiusSend(RPORT, accessRequest({ user: lc, password: lc, mac: 'AA-BB-CC-DD-EE-C1' }).pkt);
+  ok('RADIUS: reconnect gets only the data left', resp && resp[0] === 2 && vsas(resp).find(x => x.vendor === 14988 && x.type === 17).value.readUInt32BE(0) === 524 * 1048576);
+  await acct('sess-2', 400 * 1048576, 200 * 1048576);
+  resp = await radiusSend(RPORT, accessRequest({ user: lc, password: lc, mac: 'AA-BB-CC-DD-EE-C1' }).pkt);
+  ok('RADIUS: refused once the data is used up', resp && resp[0] === 3 && /used all its data/.test(attrsOf(resp)[18]));
+  await req('/admin/plans/1/limits', { method: 'POST', body: { down_mbps: '', up_mbps: '', data_amount: '' }, j: adm });
+  ok('limits can be removed', !db.prepare('SELECT down_kbps, up_kbps, data_limit_mb FROM plans WHERE id = 1').get().down_kbps && (await req('/admin/plans', { j: adm })).text.includes('No limits')); }
 // a router's own NAS-Identifier: its sign-ins are tagged with its name
 await saveRouter({ name: 'Back office AP', nas_id: 'office-ap' }); c = next();
 resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, nas: 'office-ap', mac: 'AA-BB-CC-DD-EE-D0' }).pkt);

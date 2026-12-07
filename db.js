@@ -133,6 +133,11 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 CREATE INDEX IF NOT EXISTS idx_activity_at ON activity(at);
 
+-- Data used per router session (from RADIUS accounting), so a data limit holds across reconnects
+CREATE TABLE IF NOT EXISTS voucher_usage (
+  session_id TEXT PRIMARY KEY, code TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_usage_code ON voucher_usage(code);
+
 -- Uploaded logo / background (Branding page)
 CREATE TABLE IF NOT EXISTS assets (
   name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
@@ -147,6 +152,8 @@ function init(conn, settingDefaults) {
   addColumn(conn, 'vouchers', 'agent_id', 'INTEGER');
   addColumn(conn, 'batches', 'created_by', 'TEXT');
   addColumn(conn, 'batches', 'agent_id', 'INTEGER');
+  addColumn(conn, 'plans', 'down_kbps', 'INTEGER');         // speed limits (NULL = no limit), sent to the router
+  addColumn(conn, 'plans', 'up_kbps', 'INTEGER');
   // Default settings, used when nothing has been saved yet. Admin changes override these.
   const ins = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingDefaults)) ins.run(k, v);
@@ -227,10 +234,20 @@ const api = {
     return db.prepare(`SELECT * FROM plans ${all ? '' : 'WHERE active = 1'} ORDER BY duration_minutes`).all();
   },
   getPlan(id) { return db.prepare('SELECT * FROM plans WHERE id = ?').get(id); },
-  createPlan({ name, duration_minutes, price, data_limit_mb }) {
-    return db.prepare('INSERT INTO plans (name, duration_minutes, price, data_limit_mb) VALUES (?, ?, ?, ?)')
-      .run(name, duration_minutes, price, data_limit_mb || null);
+  createPlan({ name, duration_minutes, price, data_limit_mb, down_kbps, up_kbps }) {
+    return db.prepare('INSERT INTO plans (name, duration_minutes, price, data_limit_mb, down_kbps, up_kbps) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(name, duration_minutes, price, data_limit_mb || null, down_kbps || null, up_kbps || null);
   },
+  setPlanLimits(id, { data_limit_mb, down_kbps, up_kbps }) {
+    db.prepare('UPDATE plans SET data_limit_mb = ?, down_kbps = ?, up_kbps = ? WHERE id = ?').run(data_limit_mb || null, down_kbps || null, up_kbps || null, id);
+  },
+  // RADIUS accounting reports a running total per session: keep the largest we've seen
+  recordUsage(sessionId, code, bytes) {
+    if (!sessionId || !code || !(bytes >= 0)) return;
+    db.prepare(`INSERT INTO voucher_usage (session_id, code, bytes, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET bytes = MAX(bytes, excluded.bytes), updated_at = excluded.updated_at`).run(String(sessionId).slice(0, 120), normalizeCode(code), Math.round(bytes), new Date().toISOString());
+  },
+  dataUsed(code) { return db.prepare('SELECT COALESCE(SUM(bytes), 0) AS b FROM voucher_usage WHERE code = ?').get(normalizeCode(code)).b; },
   togglePlan(id) { db.prepare('UPDATE plans SET active = 1 - active WHERE id = ?').run(id); },
 
   // Makes a batch of vouchers (call inside a transaction)
@@ -283,7 +300,7 @@ const api = {
 
   getVoucher(code) {
     return decorate(db.prepare(`
-      SELECT v.*, p.name AS plan_name, p.duration_minutes, p.data_limit_mb
+      SELECT v.*, p.name AS plan_name, p.duration_minutes, p.data_limit_mb, p.down_kbps, p.up_kbps
       FROM vouchers v JOIN plans p ON p.id = v.plan_id WHERE v.code = ?`).get(normalizeCode(code)));
   },
 

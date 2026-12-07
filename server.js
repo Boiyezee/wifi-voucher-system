@@ -320,6 +320,7 @@ route('GET', '/status', (req, res, { query }) => {
   if (guessLimited(req, res)) return send(res, 429, V.status({ error: 'Too many attempts. Try again later.' }));
   const v = db.getVoucher(query.code);
   if (!v) guessFailed(req, res);
+  if (v && v.data_limit_mb) v.data_used_mb = Math.round(db.dataUsed(v.code) / 1048576);
   send(res, 200, V.status({ voucher: v, code: query.code, error: v ? null : 'Voucher not found.' }));
 });
 
@@ -465,9 +466,21 @@ route('GET', '/admin/plans', (req, res) => send(res, 200, V.plans({ plans: db.li
 route('POST', '/admin/plans', async (req, res) => {
   const b = await readBody(req); const mins = Math.round(Number(b.duration) * Number(b.unit));
   if (!String(b.name || '').trim() || String(b.name).length > 60 || !(mins > 0) || mins > 525600 || !(Number(b.price) >= 0) || Number(b.price) > 1e7) return redirect(res, '/admin/plans', flashCookie('error', 'Check the plan details.'));
-  db.createPlan({ name: b.name.trim(), duration_minutes: mins, price: Number(b.price), data_limit_mb: Number(b.data_limit_mb) || null });
+  db.createPlan({ name: b.name.trim(), duration_minutes: mins, price: Number(b.price), ...planLimits(b) });
   act(req, 'Added plan', `${b.name.trim()} · ${Number(b.price)}`);
   redirect(res, '/admin/plans', flashCookie('ok', `Plan "${b.name}" added.`));
+}, A);
+// Speed and data limits: Mbps and MB/GB in the form, kbps and MB in the database
+function planLimits(b) {
+  const mbps = x => { const n = Number(x); return n > 0 && n <= 10000 ? Math.round(n * 1000) : null; };
+  const data = Number(b.data_amount ?? b.data_limit_mb), mb = data > 0 ? Math.round(data * (b.data_unit === 'GB' ? 1024 : 1)) : null;
+  return { down_kbps: mbps(b.down_mbps), up_kbps: mbps(b.up_mbps), data_limit_mb: mb && mb <= 10485760 ? mb : null };
+}
+route('POST', '/admin/plans/:id/limits', async (req, res, { params }) => {
+  const p = db.getPlan(Number(params.id)); if (!p) return redirect(res, '/admin/plans');
+  const lim = planLimits(await readBody(req)); db.setPlanLimits(p.id, lim);
+  act(req, 'Changed plan limits', `${p.name}: ${V.fmtLimits(lim) || 'no limits'}`);
+  redirect(res, '/admin/plans', flashCookie('ok', `Limits for "${p.name}" saved. New connections get them straight away.`));
 }, A);
 route('POST', '/admin/plans/:id/toggle', (req, res, { params }) => { db.togglePlan(Number(params.id)); const pl = db.getPlan(Number(params.id)); if (pl) act(req, pl.active ? 'Showed plan' : 'Hid plan', pl.name); redirect(res, '/admin/plans'); }, A);
 route('GET', '/admin/export.csv', (req, res, { query }) => {
@@ -951,9 +964,15 @@ if (process.env.RADIUS_PORT) {
   radiusRunning = radiusServer.start({ port: Number(process.env.RADIUS_PORT),
     findSite: (nasId) => { const m = radiusSiteMap(); return m.get(String(nasId || '').toLowerCase()) || (m.size === 1 ? [...m.values()][0] : null); },
     authorize: (code, mac, ip, commit) => {
+      const v0 = db.getVoucher(code);
+      const left = v0 && v0.data_limit_mb ? v0.data_limit_mb * 1048576 - db.dataUsed(v0.code) : null;
+      if (left !== null && left <= 0) return { ok: false, error: 'This voucher has used all its data.' };
       const r = db.redeem(code, { mac: routers.normMac(mac), ip, dryRun: !commit });
-      return r.ok ? { ok: true, seconds: routers.secondsLeft(r.voucher), password: r.voucher.code } : r;
+      return r.ok ? { ok: true, seconds: routers.secondsLeft(r.voucher), password: r.voucher.code,
+        down_kbps: r.voucher.down_kbps, up_kbps: r.voucher.up_kbps, data_left_bytes: left } : r;
     },
+    // Interim and Stop records carry the data used so far in that session
+    onAccounting: ({ site, user, status, sessionId, bytes }) => { if ((status === 2 || status === 3) && sessionId && user) site.run(() => db.recordUsage(sessionId, user, bytes)); },
     log: (kind, info, site) => { const fn = () => db.logActivity('router', kind === 'accept' ? 'RADIUS: code accepted' : kind === 'reject' ? 'RADIUS: code refused' : 'RADIUS error',
       [site && site.routerId && (db.getRouter(site.routerId) || {}).name, info.user && 'code ' + info.user, info.mac && 'device ' + info.mac, info.seconds && Math.round(info.seconds / 60) + ' min', info.why, info.nasId && 'NAS ' + info.nasId].filter(Boolean).join(' · '));
       const touch = () => { if (site && site.routerId) db.touchRouter(site.routerId, kind === 'accept' ? `RADIUS accepted ${info.user}` : `RADIUS refused ${info.user || ''}: ${info.why || ''}`); };

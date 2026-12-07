@@ -85,7 +85,7 @@ def({ id: 'mikrotik', name: 'MikroTik (RouterOS hotspot)', kind: 'radius', popul
     if (s.mode !== 'users' || !s.api_url) return;
     const auth = 'Basic ' + Buffer.from(`${s.api_user || ''}:${s.api_pass || ''}`).toString('base64');
     const r = await request(trimUrl(s.api_url) + '/rest/ip/hotspot/user', { method: 'PUT', headers: { authorization: auth },
-      body: { name: code, password: code, 'limit-uptime': secondsLeft(v) + 's', comment: 'voucher' } });
+      body: { name: code, password: code, 'limit-uptime': secondsLeft(v) + 's', comment: 'voucher', ...(v.data_limit_mb ? { 'limit-bytes-total': String(v.data_limit_mb * 1048576) } : {}) } });
     if (r.status >= 300 && !/already|exists/i.test(r.text)) throw new Error(`MikroTik API said ${r.status}: ${(r.json && (r.json.detail || r.json.message)) || r.text.slice(0, 120)}`);
   },
   async test(s) {
@@ -170,6 +170,8 @@ def({ id: 'unifi', name: 'Ubiquiti UniFi (Cloud Gateway / UniFi OS, or Network A
     const body = { cmd: 'authorize-guest', mac: String(normMac(q.id) || '').toLowerCase(), minutes: Math.ceil(secondsLeft(v) / 60) };
     if (normMac(q.ap)) body.ap_mac = normMac(q.ap).toLowerCase();
     if (v.data_limit_mb) body.bytes = v.data_limit_mb;   // UniFi's "bytes" is a data quota in MB
+    if (v.down_kbps) body.down = v.down_kbps;             // speed limits in kbps
+    if (v.up_kbps) body.up = v.up_kbps;
     const r = await this.unifiCall(s, '/cmd/stamgr', body);
     if (r.status !== 200 || (r.json && r.json.meta && r.json.meta.rc !== 'ok')) throw new Error(`UniFi refused: ${(r.json && r.json.meta && r.json.meta.msg) || 'HTTP ' + r.status}`);
     return { kind: 'done', url: safeRedirect(q.url) };
