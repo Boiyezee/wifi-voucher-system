@@ -63,7 +63,7 @@ const DEFAULT_PLANS = [
 ];
 const DEFAULT_SETTINGS = {
   currency: 'LRD',
-  contact_local: process.env.CONTACT_PHONE || '0880220132',
+  contact_local: process.env.CONTACT_PHONE || '0555589512',
   contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
   trial_days: '14',
   // email notifications
@@ -81,6 +81,8 @@ const setS = (k, v) => pdb.prepare('INSERT INTO psettings (key, value) VALUES (?
 const { hashPassword, checkPassword } = require('./auth');
 
 // ---------- settings & plans ----------
+// The call number changed from 0880220132 (that one is WhatsApp only)
+try { pdb.prepare("UPDATE psettings SET value = '0555589512' WHERE key = 'contact_local' AND value = '0880220132'").run(); } catch {}
 function settings() { const out = { ...DEFAULT_SETTINGS }; for (const r of pdb.prepare('SELECT key, value FROM psettings').all()) if (r.key !== 'plans') out[r.key] = r.value; return out; }
 function saveSettings({ currency, contact_local, contact_intl, trial_days }) {
   currency = String(currency || '').trim().toUpperCase();

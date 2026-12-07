@@ -53,6 +53,9 @@ r = await req('/business/signin?site=GreenWave'); ok('sign-in finds site', r.sta
 r = await req('/business/signin?site=nosuchsite'); ok('sign-in unknown site', r.status === 404 && r.text.includes('find a site called'));
 // contact page + Control Panel inbox
 r = await req('/contact'); ok('contact page 200', r.status === 200 && r.text.includes('Send us a message') && r.text.includes('name="topic"'));
+ok('contact call number is 0555589512', r.text.includes('tel:+231555589512') && r.text.includes('>0555589512<') && !r.text.includes('tel:0880220132'));
+ok('contact WhatsApp stays separate', r.text.includes('wa.me/231880220132'));
+{ const p = (await req('/')).text; ok('portal Call button uses call number', p.includes('href="tel:+231555589512"') && p.includes('wa.me/231880220132')); }
 ok('landing links to contact', (await req('/business')).text.includes('href="/contact"'));
 r = await req('/contact', { method: 'POST', body: { name: 'Musa', message: 'Hello there' } }); ok('contact needs a way to reply', r.status === 400 && r.text.includes('mobile number or an email'));
 r = await req('/contact', { method: 'POST', body: { name: 'Musa', phone: '12', message: 'Hello there' } }); ok('contact bad phone refused', r.status === 400 && r.text.includes('check the mobile number') && r.text.includes('value="Musa"'));

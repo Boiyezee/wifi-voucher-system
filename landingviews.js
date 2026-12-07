@@ -34,7 +34,7 @@ function lpFoot(settings, home) {
   <div class="lp-foot-brand"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><b>${esc(V.BRAND)}</b><p>WiFi voucher sites for hotspots, shops, guesthouses and campuses.</p></div>
   <div><h4>Product</h4><a href="${home}#features">Features</a><a href="${home}#routers">Routers</a><a href="${home}#pricing">Pricing</a></div>
   <div><h4>Get started</h4><a href="${home}#start">Create your site</a><a href="${home}#signin">Sign in</a><a href="${home}#faq">FAQ</a></div>
-  <div><h4>Contact</h4><a href="/contact">Contact us</a>${settings.contact_local ? `<a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
+  <div><h4>Contact</h4><a href="/contact">Contact us</a>${settings.contact_local ? `<a href="${V.telHref(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
 </footer>`;
 }
 
@@ -181,7 +181,7 @@ function contact({ settings, topics, values = {}, error, sent }) {
   const wa = waHref(settings, 'Hello, I have a question about Blue Hub voucher sites.');
   const topic = values.topic && topics[values.topic] ? values.topic : 'start';
   const cards = [
-    settings.contact_local ? ['phone', 'Call us', esc(settings.contact_local), `tel:${esc(settings.contact_local)}`, 'Call'] : null,
+    settings.contact_local ? ['phone', 'Call us', esc(settings.contact_local), V.telHref(settings.contact_local), 'Call'] : null,
     wa ? ['chat', 'WhatsApp', 'Chat with us on WhatsApp', wa, 'Open WhatsApp'] : null,
     ['users', 'Already a client?', 'Sign in to your site, or ask us for help below.', '/business#signin', 'Find my site'],
   ].filter(Boolean);
@@ -200,7 +200,7 @@ ${lpNav('/business', 'Contact')}
     ${cards.map(([i, h, d, href, cta]) => `<article class="lp-tile"><span class="lp-tile-ico">${svg(i)}</span><h3>${h}</h3><p>${d}</p><a class="lp-btn lp-btn-sm lp-btn-line" href="${href}"${href.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''}>${cta}</a></article>`).join('')}
   </div>
   <div class="lp-contact-form" id="message">
-    ${sent ? `<div class="lp-sent" role="status"><span class="lp-tile-ico">${svg('check')}</span><h2>Thanks, your message has been sent</h2><p>We'll get back to you soon${settings.contact_local ? `. If it's urgent, call us on <a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}.</p><a class="lp-btn" href="/contact#message">Send another message</a></div>` : `
+    ${sent ? `<div class="lp-sent" role="status"><span class="lp-tile-ico">${svg('check')}</span><h2>Thanks, your message has been sent</h2><p>We'll get back to you soon${settings.contact_local ? `. If it's urgent, call us on <a href="${V.telHref(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}.</p><a class="lp-btn" href="/contact#message">Send another message</a></div>` : `
     <h2>Send us a message</h2>
     ${error ? `<div class="lp-error" role="alert">${esc(error)}</div>` : ''}
     <form method="post" action="/contact#message" class="lp-form" novalidate>

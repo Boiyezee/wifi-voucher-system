@@ -23,9 +23,9 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
       <label>Business name<input name="name" value="${esc(b.name)}" maxlength="40" required></label>
       <div class="brand-row">
         <label>Currency<input name="currency" value="${esc(b.currency)}" maxlength="5" required autocapitalize="characters"></label>
-        <label>Contact number (shown)<input name="contact_local" value="${esc(b.contact_local)}" maxlength="16" inputmode="tel" placeholder="0880220132"></label>
+        <label>Phone number for calls (shown)<input name="contact_local" value="${esc(b.contact_local)}" maxlength="16" inputmode="tel" placeholder="0555589512"></label>
       </div>
-      <label>Contact number with country code (for WhatsApp &amp; Call)<input name="contact_intl" value="${esc(b.contact_intl)}" maxlength="15" inputmode="numeric" placeholder="231880220132"></label>
+      <label>WhatsApp number with country code (can be a different number)<input name="contact_intl" value="${esc(b.contact_intl)}" maxlength="15" inputmode="numeric" placeholder="231880220132"></label>
       ${canColours ? '' : `<input type="hidden" name="primary" value="${esc(b.primary)}"><input type="hidden" name="accent" value="${esc(b.accent)}">`}
       <fieldset class="brand-colours"${canColours ? '' : ' disabled'}>
         <legend>Colours</legend>${canColours ? '' : lock('Custom colours')}

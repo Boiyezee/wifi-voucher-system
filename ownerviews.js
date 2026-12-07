@@ -201,8 +201,8 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
       <label>Free trial for new clients (days, 0 = none)<input type="number" name="trial_days" min="0" max="90" value="${esc(settings.trial_days)}" required></label>
     </div>
     <div class="brand-row">
-      <label>Your contact number (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
-      <label>Same number with country code (WhatsApp)<input name="contact_intl" value="${esc(settings.contact_intl)}" maxlength="15" inputmode="numeric"></label>
+      <label>Phone number for calls (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
+      <label>WhatsApp number with country code (can be a different number)<input name="contact_intl" value="${esc(settings.contact_intl)}" maxlength="15" inputmode="numeric"></label>
     </div>
     <button class="btn primary">Save settings</button>
   </form>

@@ -10,7 +10,7 @@ const tenant = require('./tenant');
 const ENV_DEFAULTS = {
   name: process.env.BRAND_NAME || 'Blue Hub',
   currency: process.env.CURRENCY || 'LRD',
-  contact_local: process.env.CONTACT_PHONE || '0880220132',
+  contact_local: process.env.CONTACT_PHONE || '0555589512',
   contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
   primary: process.env.THEME_PRIMARY || '#020560',
   accent: process.env.THEME_ACCENT || '#ffcc00',
@@ -162,7 +162,7 @@ function saveSettings({ name, currency, contact_local, contact_intl, primary, ac
   if (!name || name.length > 40) throw new Error('Business name must be 1–40 characters.');
   if (!/^[A-Z$€£₦¢]{1,5}$/.test(currency)) throw new Error('Currency should be a short code like LRD or USD.');
   const local = String(contact_local || '').replace(/\s+/g, ''); const intl = String(contact_intl || '').replace(/\D/g, '');
-  if (local && !/^\+?\d{7,15}$/.test(local)) throw new Error('Contact number looks wrong. Use digits only, e.g. 0880220132.');
+  if (local && !/^\+?\d{7,15}$/.test(local)) throw new Error('Contact number looks wrong. Use digits only, e.g. 0555589512.');
   if (intl && !/^\d{8,15}$/.test(intl)) throw new Error('International number should be digits with country code, e.g. 231880220132.');
   if (!HEX.test(primary || '') || !HEX.test(accent || '')) throw new Error('Pick both colours.');
   db.setSettings({ brand_name: name, brand_currency: currency, brand_contact_local: local, brand_contact_intl: intl,
