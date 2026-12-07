@@ -24,7 +24,7 @@ function lpNav(home, current) {
   const L = (h, l) => `<a href="${home}${h}"${current === l ? ' aria-current="page"' : ''}>${l}</a>`;
   return `<header class="lp-nav" id="top">
   <a class="lp-logo" href="/business"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><span>${esc(V.BRAND)}<small>for business</small></span></a>
-  <nav class="lp-links" aria-label="Main">${L('#features', 'Features')}${L('#how', 'How it works')}${L('#pricing', 'Pricing')}${L('#faq', 'FAQ')}<a href="/contact"${current === 'Contact' ? ' aria-current="page"' : ''}>Contact</a></nav>
+  <nav class="lp-links" aria-label="Main">${L('#features', 'Features')}${L('#how', 'How it works')}${L('#pricing', 'Pricing')}${L('#demo', 'Demo')}${L('#faq', 'FAQ')}<a href="/contact"${current === 'Contact' ? ' aria-current="page"' : ''}>Contact</a></nav>
   <div class="lp-nav-cta"><a class="lp-signin-link" href="${home}#signin">Sign in</a><a class="lp-btn lp-btn-sm" href="${home}#start">Get started</a></div>
 </header>`;
 }
@@ -41,7 +41,8 @@ function lpFoot(settings, home) {
 function landing({ plans, settings, host, values = {}, error, signinError, signinSite = '' }) {
   const trial = Number(settings.trial_days) || 0;
   const cur = settings.currency;
-  const startLabel = trial ? `Start your ${trial}-day free trial` : 'Create your site';
+  const startLabel = trial ? `Start with ${trial} days free` : 'Create your site';
+  const DEMO_ADMIN = '/demo/admin/try', DEMO_SITE = '/demo/';
   const fromPrice = Math.min(...plans.map(p => Number(p.price) || 0));
   const reco = (plans[1] || plans[0]).id;
   const wa = settings.contact_intl ? `https://wa.me/${esc(settings.contact_intl)}?text=${encodeURIComponent('Hello, I would like to know more about getting a WiFi voucher site.')}` : '';
@@ -63,7 +64,8 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
     ['What do I need to get started?', `A WiFi router and an internet connection. Sign up, and once your site is approved you can set your prices and print vouchers the same day. We help you connect your router.`],
     ['Which routers does it work with?', `There is built-in support for ${ROUTERS.slice(0, -1).join(', ')}, and any router that can use RADIUS. You add your router in your admin area by typing in its details.`],
     ['How do my customers pay?', `They can buy a printed voucher from you, a cashier or a reseller with cash. On plans with mobile money, they can also pay by MoMo from your site.`],
-    ['How do I pay for my site?', `You pay monthly${trial ? `, after your ${trial}-day free trial` : ''}. We contact you after approval and you pay by mobile money. There is no contract.`],
+    ['Can I try it before I pay?', `Yes. <a href="/demo/admin/try">Open the demo</a> to look around a sample business: the admin area, sales, vouchers and the page customers see. No sign-up needed.`],
+    ['How do I pay for my site?', `You pay monthly${trial ? `, after your first ${trial} free days` : ''} by mobile money. We contact you after approval, and you can renew from your admin area. There is no contract.`],
     ['Can I change my plan later?', `Yes. Contact us${settings.contact_local ? ` on ${esc(settings.contact_local)}` : ''} and we move you to another plan. Your vouchers, sales and settings stay as they are.`],
     ['What address will my customers use?', `Your site gets its own address, ${esc(host)}/your-name. You choose the name when you sign up.`],
   ];
@@ -76,8 +78,8 @@ ${lpNav('')}
     <p class="lp-kicker">WiFi voucher software</p>
     <h1>Turn your WiFi into <span>steady income</span></h1>
     <p class="lp-lead">Sell internet time with printed vouchers and mobile money, from a site with your own name and colours. Manage it all from your phone.</p>
-    <div class="lp-cta-row"><a class="lp-btn" href="#start">${esc(startLabel)}</a><a class="lp-btn lp-btn-ghost" href="#pricing">See plans &amp; pricing</a></div>
-    <ul class="lp-assure"><li>${svg('check', 16)}No contract</li><li>${svg('check', 16)}Pay after approval</li><li>${svg('check', 16)}Plans from ${OV.cash(cur, fromPrice)}/month</li></ul>
+    <div class="lp-cta-row"><a class="lp-btn" href="#start">${esc(startLabel)}</a><a class="lp-btn lp-btn-ghost" href="#demo">Try the demo</a></div>
+    <ul class="lp-assure"><li>${svg('check', 16)}Try the demo, no sign-up</li><li>${svg('check', 16)}No contract</li><li>${svg('check', 16)}Pay after approval</li><li>${svg('check', 16)}Plans from ${OV.cash(cur, fromPrice)}/month</li></ul>
   </div>
   <div class="lp-hero-art" aria-hidden="true">
     <div class="lp-phone">
@@ -98,12 +100,20 @@ ${lpNav('')}
   <ul>${ROUTERS.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
 </section>
 
+<section class="lp-sec lp-demo" id="demo">
+  <div class="lp-sec-head"><p class="lp-kicker">Live demo</p><h2>See it working before you sign up</h2><p>Look around a sample WiFi business with real-looking sales, vouchers and payments. No sign-up and no password.</p></div>
+  <div class="lp-demo-cards">
+    <a class="lp-demo-card lp-demo-dark" href="${DEMO_ADMIN}"><span class="lp-tile-ico">${svg('chart')}</span><b>Your admin area</b><p>Sales, vouchers, mobile money payments, staff, resellers and router settings.</p><span class="lp-btn lp-btn-sm">Open the admin demo →</span></a>
+    <a class="lp-demo-card" href="${DEMO_SITE}"><span class="lp-tile-ico">${svg('wifi')}</span><b>What your customers see</b><p>The WiFi page with your name and prices, where customers type a code or pay by MoMo.</p><span class="lp-btn lp-btn-sm lp-btn-line">Open the customer page →</span></a>
+  </div>
+</section>
+
 <section class="lp-sec" id="features">
   <div class="lp-sec-head"><p class="lp-kicker">Features</p><h2>Everything you need to sell WiFi</h2><p>One site for selling, collecting payments and keeping track, without spreadsheets or paper lists.</p></div>
   <div class="lp-bento">
     ${features.map(([i, cls, tag, h, d]) => `<article class="lp-tile ${cls}"><span class="lp-tile-ico">${svg(i)}</span><p class="lp-tag">${tag}</p><h3>${h}</h3><p>${d}</p></article>`).join('')}
     <article class="lp-tile lp-tile-wide"><span class="lp-tile-ico">${svg('wifi')}</span><p class="lp-tag">Routers</p><h3>Connects to your router</h3><p>Customers join your WiFi and your page opens by itself. The time on the voucher starts when they connect, and you add your router by typing in its details.</p></article>
-    <article class="lp-tile lp-tile-dark"><span class="lp-tile-ico">${svg('megaphone')}</span><p class="lp-tag">Announcements</p><h3>Talk to every customer</h3><p>Post a notice, such as an offer or planned downtime, and it shows on your WiFi page.</p><a class="lp-btn lp-btn-sm" href="#start">Try it free</a></article>
+    <article class="lp-tile lp-tile-dark"><span class="lp-tile-ico">${svg('megaphone')}</span><p class="lp-tag">Announcements</p><h3>Talk to every customer</h3><p>Post a notice, such as an offer or planned downtime, and it shows on your WiFi page.</p><a class="lp-btn lp-btn-sm" href="${DEMO_ADMIN}">Open the demo</a></article>
   </div>
 </section>
 
@@ -126,7 +136,7 @@ ${lpNav('')}
 </section>
 
 <section class="lp-sec lp-sec-tint" id="pricing">
-  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : ''}Prices in ${esc(cur)}. Change plan whenever you need to.</p></div>
+  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Prices in ${esc(cur)}. Change plan whenever you need to.</p></div>
   <div class="lp-plans">
     ${plans.map(p => `<article class="lp-plan${p.id === reco ? ' lp-plan-reco' : ''}">
       ${p.id === reco ? '<span class="lp-plan-flag">Recommended</span>' : ''}
@@ -148,7 +158,7 @@ ${lpNav('')}
   <div class="lp-join-copy">
     <p class="lp-kicker">Get started</p>
     <h2>Create your WiFi voucher site today</h2>
-    <p>${trial ? `Your first ${trial} days are free. ` : ''}Fill in the form and we will contact you when your site is approved.</p>
+    <p>${trial ? `Your first ${trial} days are free. ` : ''}Fill in the form and we will contact you when your site is approved. Want to look around first? <a class="lp-inline" href="${DEMO_ADMIN}">Open the demo</a>.</p>
     <ul class="lp-assure lp-assure-col"><li>${svg('check', 16)}Your own address: ${esc(host)}/your-name</li><li>${svg('check', 16)}Help connecting your router</li><li>${svg('check', 16)}Pay monthly by mobile money</li></ul>
     ${wa ? `<a class="lp-btn lp-btn-ghost lp-wa" href="${wa}" target="_blank" rel="noopener">Questions? Message us on WhatsApp</a>` : ''}
     <form class="lp-signin" id="signin" method="get" action="/business/signin">

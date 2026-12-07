@@ -266,6 +266,24 @@ r = await req('/owner/settings', { method: 'POST', body: { currency: 'USD', tria
   ok('client site data restored', new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')).prepare('SELECT COUNT(*) n FROM vouchers').get().n === gwVouchers && (await req('/greenwave/')).status === 200);
   ok('still signed in after restore', (await req('/owner', { j: own })).status === 200);
   ok('Blue Hub admin works after restore', (await req('/admin', { j: bh })).status === 200); }
+// ---- public demo instead of a free trial ----
+{ const ddb = () => new DatabaseSync(path.join(DIR, 'tenants', 'demo.db'));
+  r = await req('/demo/'); ok('demo customer page', r.status === 200 && r.text.includes('Seaside Café WiFi') && r.text.includes('demo-bar') && r.text.includes('href="/demo/admin/try"'));
+  ok('demo admin login needs no password', (await req('/demo/admin/login')).text.includes('Open the demo admin area'));
+  const dj = jar(); r = await req('/demo/admin/try', { j: dj }); ok('demo one-click sign-in', r.status === 303 && r.loc === '/demo/admin');
+  r = await req('/demo/admin', { j: dj }); ok('demo dashboard has sample data', r.status === 200 && r.text.includes('demo-bar') && ddb().prepare("SELECT COUNT(*) n FROM vouchers WHERE sold = 1 AND sold_at >= date('now')").get().n > 0);
+  ok('demo has MoMo orders to check', ddb().prepare("SELECT COUNT(*) n FROM orders WHERE status = 'submitted'").get().n === 2 && (await req('/demo/admin/payments', { j: dj })).status === 200);
+  for (const pg of ['/demo/admin/vouchers', '/demo/admin/team', '/demo/admin/router', '/demo/admin/branding', '/demo/admin/account']) ok('demo page opens ' + pg, (await req(pg, { j: dj })).status === 200);
+  const plansBefore = ddb().prepare('SELECT COUNT(*) n FROM plans').get().n;
+  r = await req('/demo/admin/plans', { method: 'POST', body: { name: 'Hack', hours: '1', price: '1' }, j: dj, headers: { referer: B + '/demo/admin/plans' } });
+  ok('demo changes refused', r.loc === '/demo/admin/plans' && flash(r).includes('This is a demo') && ddb().prepare('SELECT COUNT(*) n FROM plans').get().n === plansBefore);
+  ok('demo password change refused', flash(await req('/demo/admin/account/password', { method: 'POST', body: { current: 'x', password: 'newpass123', password2: 'newpass123' }, j: dj })).includes('This is a demo'));
+  r = await req('/demo/redeem', { method: 'POST', body: { code: 'ABCD-EFGH' } }); ok('demo voucher entry explained', r.status === 200 && r.text.includes('This is a demo'));
+  ok('demo API refused', (await req('/demo/api/vouchers/X', { method: 'POST', headers: { 'x-api-key': 'x' } })).status === 403);
+  ok('demo not in owner client list', !(await req('/owner', { j: own })).text.includes('Seaside Café'));
+  ok('demo address cannot be taken', (await req('/signup', { method: 'POST', body: { ...SU, slug: 'demo' } })).status === 400);
+  r = await req('/business'); ok('landing offers demo', r.text.includes('href="/demo/admin/try"') && r.text.includes('Try the demo') && !/free trial/i.test(r.text));
+  ok('trial is off by default', pdb().prepare("SELECT value FROM psettings WHERE key = 'trial_days'").get()?.value !== '14'); }
 r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'wrong' }, j: own }); ok('delete needs typed name', flash(r).includes('to confirm'));
 r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'greenwave' }, j: own });
 ok('delete works', r.loc === '/owner' && (await req('/greenwave/')).status === 404 && !fs.existsSync(path.join(DIR, 'tenants', 'greenwave.db')));

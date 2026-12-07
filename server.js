@@ -17,6 +17,7 @@ const platform = require('./platform');
 const OV = require('./ownerviews');
 const LV = require('./landingviews');
 const backup = require('./backup');
+const demo = require('./demo');
 const SV = require('./staffviews');
 const auth = require('./auth');
 const emails = require('./emails');
@@ -827,6 +828,11 @@ route('POST', '/owner/renewals/:id/:action', async (req, res, { params }) => {
     redirect(res, back, flashCookie('ok', params.action === 'approve' ? `Payment confirmed. ${c ? c.business : 'The site'} is renewed for ${r.months} month${r.months > 1 ? 's' : ''}.` : 'Payment rejected.'));
   } catch (e) { redirect(res, back, flashCookie('error', e.message)); }
 }, O);
+// One click into the demo admin area (no password)
+route('GET', '/admin/try', (req, res) => {
+  if (!demo.isDemo(tenant.slug())) return send(res, 404, V.notFound ? V.notFound() : 'Not found');
+  redirect(res, '/admin', { 'Set-Cookie': adminCookie('0') });
+}, { clientOnly: true });
 // Backup and restore of everything
 route('GET', '/owner/backup', (req, res) => send(res, 200, OV.backupPage({ flash: ownerFlash(req, res), pending: platform.pendingCount(), clients: platform.list().length })), O);
 route('GET', '/owner/backup/download', (req, res) => {
@@ -836,7 +842,7 @@ route('GET', '/owner/backup/download', (req, res) => {
 route('POST', '/owner/backup/restore', async (req, res) => {
   const chunks = []; let size = 0;
   for await (const c of req) { size += c.length; if (size > 150e6) return json(res, 413, { ok: false, error: 'That file is too large.' }); chunks.push(c); }
-  try { const r = backup.restore(Buffer.concat(chunks)); brand.forgetAll(); radiusSites.at = 0;
+  try { const r = backup.restore(Buffer.concat(chunks)); brand.forgetAll(); radiusSites.at = 0; demo.reset();
     json(res, 200, { ok: true, msg: `Restored the backup from ${new Date(r.created_at).toUTCString().slice(5, 22)}: ${r.clients} client${r.clients === 1 ? '' : 's'}, ${r.sites} client site${r.sites === 1 ? '' : 's'} with data.` });
   } catch (e) { console.error(e); json(res, 400, { ok: false, error: e.message }); }
 }, O);
@@ -872,6 +878,7 @@ function handle(req, res) {
     const c = platform.get(m[1]);
     if (c) {
       if (!m[2]) return redirect(res, `/${c.slug}/${url.search}`);
+      if (demo.isDemo(c.slug)) { try { demo.ensureFresh(); } catch (e) { console.error('demo seed failed', e); } }
       const t = { slug: c.slug, base: '/' + c.slug, main: false, record: c, features: platform.featuresFor(c) };
       return tenant.run(t, () => dispatch(req, res, url, m[2]));
     }
@@ -895,6 +902,15 @@ async function dispatch(req, res, url, pathname) {
     if (status !== 'active' && !renewPath && !isOwner(req) && !pathname.startsWith('/brand/') && pathname !== '/healthz')
       return send(res, pathname.startsWith('/api/') ? 403 : 503, pathname.startsWith('/api/') ? JSON.stringify({ ok: false, error: 'Site not active' }) : OV.unavailable({ c: t.record, status, adminPath: pathname.startsWith('/admin'), settings: platform.settings() }),
         pathname.startsWith('/api/') ? 'application/json' : 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+  }
+  // The demo site: anyone can look, nobody (except you, the owner) can change anything
+  if (!t.main && demo.isDemo(t.slug) && req.method === 'POST' && !isOwner(req) && !/^\/(admin|agent)\/logout$/.test(pathname)) {
+    if (pathname.startsWith('/api/')) return json(res, 403, { ok: false, error: 'This is a demo. Changes are switched off.' });
+    if (/^\/(admin|agent)(\/|$)/.test(pathname)) {
+      let back = '/admin'; try { const r = new URL(req.headers.referer || ''); if (r.pathname.startsWith(t.base + '/')) back = r.pathname.slice(t.base.length) + r.search; } catch {}
+      return redirect(res, back, flashCookie('error', "This is a demo, so changes aren't saved. Create your own site to try everything."));
+    }
+    return send(res, 200, V.demoBlocked());
   }
   for (const r of routes) {
     const m = (r.method === req.method || (req.method === 'HEAD' && r.method === 'GET')) && pathname.match(r.re);
@@ -945,4 +961,5 @@ if (process.env.RADIUS_PORT) {
   });
   console.log(`RADIUS listening on UDP ${process.env.RADIUS_PORT} (accounting ${Number(process.env.RADIUS_PORT) + 1})`);
 }
+try { demo.ensureFresh(); } catch (e) { console.error('demo seed failed', e); }
 server.listen(PORT, () => console.log(`WiFi voucher system running on http://localhost:${PORT}  (admin: /admin, control panel: /owner)`));

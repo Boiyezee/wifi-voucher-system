@@ -1209,3 +1209,23 @@ label.check{display:flex;align-items:center;gap:.5rem;font-weight:600}label.chec
 }
 .auth-notice{background:rgba(255,204,0,.14);border:1.5px solid #ffcc00;color:#fff;border-radius:14px;padding:.7rem .9rem;margin:0 0 1rem;font-size:.9rem;line-height:1.45}.auth-notice b{color:#ffcc00}
 .stack label.check,.card label.check{display:flex !important;flex-direction:row !important;align-items:center;justify-content:flex-start;text-align:left;gap:.55rem;color:var(--ink)}.stack label.check input{width:1.1rem !important;height:1.1rem;flex:none;margin:0}
+
+/* ---------- live demo ---------- */
+.lp-demo{padding-top:3.5rem}
+.lp-demo-cards{display:grid;grid-template-columns:1fr 1fr;gap:1rem;max-width:940px;margin:0 auto}
+.lp-demo-card{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem;text-decoration:none;background:#fff;color:#0b0e2b;border-radius:28px;padding:1.8rem;box-shadow:0 1px 2px rgba(2,5,96,.06);transition:transform .15s,box-shadow .15s}
+.lp-demo-card:hover{transform:translateY(-3px);box-shadow:0 18px 40px rgba(2,5,96,.14)}
+.lp-demo-card .lp-tile-ico{margin-bottom:.4rem}
+.lp-demo-card b{font-size:1.3rem;letter-spacing:-.02em}
+.lp-demo-card p{margin:0 0 .8rem;color:#5b6080;line-height:1.6}
+.lp-demo-card .lp-btn{margin-top:auto}
+.lp-demo-dark{background:#020560;color:#fff}.lp-demo-dark p{color:rgba(255,255,255,.75)}
+.lp-inline{color:#ffcc00;font-weight:700}
+.lp-faq details p a{color:#020560;font-weight:700}
+.lp-sec-head p a{color:#020560;font-weight:700}
+@media (max-width:760px){.lp-demo-cards{grid-template-columns:1fr}}
+.demo-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem;background:#ffcc00;color:#020560;font-size:.9rem;padding:.55rem 1rem;border-radius:18px;margin:.6rem auto .2rem;width:min(1180px,calc(100% - 1.2rem));box-sizing:border-box;font-weight:600;position:relative;z-index:5}
+.demo-bar-links{display:flex;gap:.9rem;align-items:center;flex-wrap:wrap}
+.demo-bar a{color:#020560;font-weight:800}
+.demo-bar .demo-bar-cta{background:#020560;color:#fff;border-radius:999px;padding:.35rem .85rem;text-decoration:none}
+.auth-notice a{color:#ffcc00;font-weight:700}

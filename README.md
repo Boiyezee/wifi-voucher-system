@@ -76,6 +76,7 @@ Tip: if the host has no persistent disk (e.g. Render free plan), put the brandin
 One deployment can host many clients, each with their own voucher site at `yoursite.com/<name>/`.
 
 - **Business landing page** at `/business`: features, supported routers, live plan prices, FAQ, a "find my site" sign-in and the sign-up form, all on one page. Share this link with businesses.
+- **Live demo** at `/demo/` (customer page) and `/demo/admin/try` (admin area, no password): a sample business, *Seaside Café WiFi*, with realistic sales, vouchers, MoMo orders, staff and a reseller. Visitors can open every page but can't change anything, and the sample data is rebuilt every day. It replaces the free trial (free days on approval default to 0; you can still set some in Plans & settings). The demo doesn't appear in your client list or totals.
 - **Backup & restore** (Control Panel → Backup): download one file with all data (every site, client, voucher, sale and setting) and restore it later. On the free Render plan data is wiped on restart, so download a backup daily.
 - **Renewals by MoMo**: clients renew from Admin → Account. They send the amount to your MoMo number (set in Plans & settings), enter the transaction ID, and you confirm it under *Payments to confirm* on the Overview. Confirming extends their site (and changes plan if they picked another one). Expired clients can still sign in to renew.
 - **Reminders**: clients see a banner 7 days before their plan ends. The Overview lists sites *Due for renewal* with a one-tap WhatsApp reminder.

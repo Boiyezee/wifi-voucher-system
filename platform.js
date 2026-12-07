@@ -79,7 +79,7 @@ const DEFAULT_SETTINGS = {
   currency: 'LRD',
   contact_local: process.env.CONTACT_PHONE || '0555589512',
   contact_intl: process.env.CONTACT_PHONE_INTL || '231880220132',
-  trial_days: '14',
+  trial_days: '0',
   // where clients send their monthly payment
   momo_number: process.env.BILLING_MOMO_NUMBER || '0555589512',
   momo_name: process.env.BILLING_MOMO_NAME || 'Blue Hub',
@@ -98,6 +98,8 @@ const setS = (k, v) => pdb.prepare('INSERT INTO psettings (key, value) VALUES (?
 const { hashPassword, checkPassword } = require('./auth');
 
 // ---------- settings & plans ----------
+// The free trial was replaced by the public demo (run once, so you can still set free days later)
+try { if (!pdb.prepare("SELECT 1 FROM psettings WHERE key = 'trial_to_demo'").get()) { pdb.prepare("UPDATE psettings SET value = '0' WHERE key = 'trial_days'").run(); pdb.prepare("INSERT INTO psettings (key, value) VALUES ('trial_to_demo', '1')").run(); } } catch {}
 // The call number changed from 0880220132 (that one is WhatsApp only)
 try { pdb.prepare("UPDATE psettings SET value = '0555589512' WHERE key = 'contact_local' AND value = '0880220132'").run(); } catch {}
 function settings() { const out = { ...DEFAULT_SETTINGS }; for (const r of pdb.prepare('SELECT key, value FROM psettings').all()) if (r.key !== 'plans') out[r.key] = r.value; return out; }
@@ -144,7 +146,8 @@ function savePlans(body) {
   setS('plans', JSON.stringify(out));
 }
 const planById = id => plans().find(p => p.id === id) || plans()[0];
-const featuresFor = c => planById(c.plan).features;
+// The demo site always shows every feature
+const featuresFor = c => c.slug === 'demo' ? Object.fromEntries(Object.keys(require('./tenant').FEATURES).map(k => [k, true])) : planById(c.plan).features;
 
 // ---------- clients ----------
 function effectiveStatus(c) {
@@ -155,7 +158,7 @@ function effectiveStatus(c) {
 }
 const get = slug => pdb.prepare('SELECT * FROM clients WHERE slug = ?').get(slug) || null;
 const getById = id => pdb.prepare('SELECT * FROM clients WHERE id = ?').get(id) || null;
-const list = () => pdb.prepare('SELECT * FROM clients ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, id DESC').all()
+const list = () => pdb.prepare('SELECT * FROM clients WHERE slug != \'demo\' ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, id DESC').all()
   .map(c => ({ ...c, effective: effectiveStatus(c), planName: planById(c.plan).name }));
 const pendingCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM clients WHERE status = 'pending'").get().n;
 

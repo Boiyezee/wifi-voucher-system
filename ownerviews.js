@@ -200,7 +200,7 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
   <form method="post" action="/owner/settings" class="stack">
     <div class="brand-row">
       <label>Billing currency<input name="currency" value="${esc(settings.currency)}" maxlength="5" required></label>
-      <label>Free trial for new clients (days, 0 = none)<input type="number" name="trial_days" min="0" max="90" value="${esc(settings.trial_days)}" required></label>
+      <label>Free days when you approve a site (0 = none; visitors can try the demo instead)<input type="number" name="trial_days" min="0" max="90" value="${esc(settings.trial_days)}" required></label>
     </div>
     <div class="brand-row">
       <label>Phone number for calls (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
@@ -286,7 +286,7 @@ function signup({ plans, settings, values = {}, error, host }) {
   <aside class="su-intro">
     <p class="su-kicker">${esc(V.BRAND)} for businesses</p>
     <h1>Get your own WiFi voucher site</h1>
-    <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''} <a class="su-more" href="/business">See all features &amp; pricing →</a></p>
+    <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''} <a class="su-more" href="/demo/admin/try">Try the demo →</a></p>
     <ul class="su-perks">${perks.map(([i, t, d]) => `<li><span class="su-ico" aria-hidden="true">${i}</span><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>
     <ol class="su-steps"><li><b>Sign up</b><span>Takes 2 minutes</span></li><li><b>We approve</b><span>Usually the same day</span></li><li><b>Start selling</b><span>Set prices, print vouchers</span></li></ol>
   </aside>
@@ -420,7 +420,7 @@ function sites({ sites, host, pending }) {
 <h1>Sites</h1>
 <p class="muted lead">Every part of every site. You're signed in as the owner, so admin pages open straight away without their passwords. A yellow banner at the top reminds you when you're inside a site.</p>
 <section class="card site-card"><h2>Platform</h2><div class="sec-links">
-  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/owner/backup', 'Backup & restore')}${link('/business', 'Business landing page')}${link('/contact', 'Contact page')}${link('/owner/messages', 'Contact messages')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
+  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/owner/backup', 'Backup & restore')}${link('/demo/', 'Demo site: customer page')}${link('/demo/admin/try', 'Demo site: admin area')}${link('/business', 'Business landing page')}${link('/contact', 'Contact page')}${link('/owner/messages', 'Contact messages')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
 </div></section>
 ${sites.map(card).join('')}`, { pending });
 }
