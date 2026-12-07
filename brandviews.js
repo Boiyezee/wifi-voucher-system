@@ -11,7 +11,7 @@ const PRESETS = [
   ['Deep Sea', '#0c4a6e', '#fde68a'], ['Onyx', '#111111', '#fbbf24'], ['Mint', '#14532d', '#86efac'], ['Lone Star', '#002868', '#ffd700'],
 ];   // every pair passes the readability check (white on main ≥ 4.5, main on accent ≥ 4.5)
 
-function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canColours = true, canLogo = true }) {
+function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canColours = true, canLogo = true, wallpapers = [], wallpaper = '' }) {
   const lock = what => `<p class="brand-lock">🔒 ${what} isn't included in your plan. See <a href="/admin/account">Account</a> to upgrade.</p>`;
   return layout('Branding', `
 <h1>Branding</h1>
@@ -68,7 +68,8 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
       <div>
         <p class="small muted">A square PNG with a transparent background works best (at least 512×512). The app icons, iPhone icon and the logo in the middle of the QR code are made from it automatically.</p>
         ${canLogo ? '' : lock('Your own logo')}
-        <input type="file" id="logo-file"${canLogo ? '' : ' disabled'} accept="image/png,image/jpeg" aria-label="Choose a logo image">
+        <input type="file" id="logo-file"${canLogo ? '' : ' disabled'} accept="image/png,image/jpeg,image/webp" aria-label="Choose a logo image">
+        ${cropBox('logo', 'Drag to move, use the slider to zoom. The circle shows how it looks on round app icons.')}
         <div class="brand-upload-row"><button type="button" class="btn primary" id="logo-upload" disabled>Upload logo</button>
         ${hasLogo ? `<form method="post" action="/admin/branding/reset-images" onsubmit="return confirm('Go back to the built-in logo?')"><input type="hidden" name="which" value="logo"><button class="btn">Use built-in logo</button></form>` : ''}</div>
         <p class="small brand-msg" id="logo-msg" role="status" aria-live="polite"></p>
@@ -76,14 +77,21 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
     </div>
   </section>
 
-  <section class="card">
-    <h2>Background photo</h2>
+  <section class="card brand-bg-card" id="background">
+    <h2>Background</h2>
     <div class="brand-media">
       <img src="${V.brand.url('bg.jpg')}" alt="Current background" class="brand-bg-now">
       <div>
-        <p class="small muted">Shown behind the customer sign-in pages and the admin sign-in. A landscape photo works best; it's resized automatically.</p>
+        <p class="small muted">Shown behind the customer sign-in pages and the admin sign-in. Pick one below, or upload your own photo.</p>
+      </div>
+    </div>
+    ${wallpaperGallery(wallpapers, wallpaper)}
+    <h3 class="brand-sub">Your own photo</h3>
+    <div class="brand-media">
+      <div>
         ${canLogo ? '' : lock('Your own background photo')}
-        <input type="file" id="bg-file"${canLogo ? '' : ' disabled'} accept="image/jpeg,image/png" aria-label="Choose a background photo">
+        <input type="file" id="bg-file"${canLogo ? '' : ' disabled'} accept="image/jpeg,image/png,image/webp" aria-label="Choose a background photo">
+        ${cropBox('bg', 'Drag to choose the part that shows, use the slider to zoom.')}
         <div class="brand-upload-row"><button type="button" class="btn primary" id="bg-upload" disabled>Upload background</button>
         ${hasBg ? `<form method="post" action="/admin/branding/reset-images" onsubmit="return confirm('Go back to the built-in background?')"><input type="hidden" name="which" value="background"><button class="btn">Use built-in photo</button></form>` : ''}</div>
         <p class="small brand-msg" id="bg-msg" role="status" aria-live="polite"></p>
@@ -130,29 +138,79 @@ function adminBranding({ b, warnings, hasLogo, hasBg, envDefaults, flash, canCol
       .then(function(r){ return r.json(); }).then(function(d){ if (!d.ok) throw new Error(d.error || 'Upload failed'); msg.textContent = 'Saved. Reloading…'; location.reload(); })
       .catch(function(e){ msg.textContent = e.message; });
   }
+  // ---- cropper: drag to move, slider or wheel to zoom ----
+  function Cropper(kind, onReady){
+    var box = document.getElementById(kind + '-crop'), cv = box.querySelector('canvas'), x = cv.getContext('2d'), zoom = box.querySelector('input[type=range]');
+    var img = null, s0 = 1, z = 1, ox = 0, oy = 0, drag = null, round = kind === 'logo';
+    function draw(){
+      x.clearRect(0, 0, cv.width, cv.height);
+      if (round) { for (var i = 0; i < cv.width; i += 20) for (var j = 0; j < cv.height; j += 20) { x.fillStyle = ((i + j) / 20) % 2 ? '#eef0f7' : '#ffffff'; x.fillRect(i, j, 20, 20); } }
+      if (!img) return; var s = s0 * z;
+      x.imageSmoothingQuality = 'high'; x.drawImage(img, ox - img.width * s / 2, oy - img.height * s / 2, img.width * s, img.height * s);
+      if (round) { x.save(); x.strokeStyle = 'rgba(2,5,96,.55)'; x.setLineDash([8, 8]); x.lineWidth = 3; x.beginPath(); x.arc(cv.width / 2, cv.height / 2, cv.width / 2 - 3, 0, Math.PI * 2); x.stroke(); x.restore(); }
+    }
+    function clamp(){ if (round || !img) return; var s = s0 * z, hw = img.width * s / 2, hh = img.height * s / 2;   // a background never shows empty edges
+      ox = Math.min(hw, Math.max(cv.width - hw, ox)); oy = Math.min(hh, Math.max(cv.height - hh, oy)); }
+    function pos(e){ var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+    cv.addEventListener('pointerdown', function(e){ if (!img) return; cv.setPointerCapture(e.pointerId); var p = pos(e); drag = { x: p.x - ox, y: p.y - oy }; });
+    cv.addEventListener('pointermove', function(e){ if (!drag) return; var p = pos(e); ox = p.x - drag.x; oy = p.y - drag.y; clamp(); draw(); });
+    cv.addEventListener('pointerup', function(){ drag = null; }); cv.addEventListener('pointercancel', function(){ drag = null; });
+    function setZoom(nz){ z = Math.min(Number(zoom.max), Math.max(Number(zoom.min), nz)); zoom.value = z; clamp(); draw(); }
+    zoom.addEventListener('input', function(){ setZoom(Number(zoom.value)); });
+    cv.addEventListener('wheel', function(e){ if (!img) return; e.preventDefault(); setZoom(z * (e.deltaY < 0 ? 1.06 : 1 / 1.06)); }, { passive: false });
+    box.querySelectorAll('[data-crop]').forEach(function(b){ b.addEventListener('click', function(){ if (!img) return;
+      var fill = b.getAttribute('data-crop') === 'fill'; z = fill ? Math.max(cv.width / img.width, cv.height / img.height) / s0 : 1; ox = cv.width / 2; oy = cv.height / 2; zoom.value = z; clamp(); draw(); }); });
+    return {
+      load: function(im){ img = im; s0 = round ? Math.min(cv.width / im.width, cv.height / im.height) : Math.max(cv.width / im.width, cv.height / im.height); z = 1; zoom.value = 1; ox = cv.width / 2; oy = cv.height / 2; box.hidden = false; draw(); onReady && onReady(); },
+      reset: function(){ img = null; box.hidden = true; },
+      // the chosen area, drawn at w×h
+      result: function(w, h){ var c = canvas(w, h), k = w / cv.width, cx = c.getContext('2d'), s = s0 * z * k;
+        if (!round) { cx.fillStyle = '#000'; cx.fillRect(0, 0, w, h); }
+        cx.imageSmoothingQuality = 'high'; cx.drawImage(img, ox * k - img.width * s / 2, oy * k - img.height * s / 2, img.width * s, img.height * s); return c; }
+    };
+  }
   var lf = document.getElementById('logo-file'), lb = document.getElementById('logo-upload'), lm = document.getElementById('logo-msg');
-  lf.addEventListener('change', function(){ lb.disabled = !lf.files.length; lm.textContent = ''; });
-  lb.addEventListener('click', function(){
-    var p = colour('primary');
+  var lc = Cropper('logo', function(){ lb.disabled = false; });
+  lf.addEventListener('change', function(){ lb.disabled = true; lm.textContent = ''; if (!lf.files.length) return lc.reset();
     loadImage(lf.files[0]).then(function(img){
       if (img.width < 128 || img.height < 128) throw new Error('That logo is very small. Use one at least 512×512 pixels.');
-      document.getElementById('bp-logo').src = fit(img, 256, 1);
-      return send('/admin/branding/logo', { images: {
-        'logo.png': fit(img, 256, 1), 'icon-192.png': fit(img, 192, 1), 'icon-512.png': fit(img, 512, 1),
-        'icon-maskable-512.png': fit(img, 512, .7, p), 'apple-touch-icon.png': fit(img, 180, .82, p), 'qr-logo.png': fit(img, 160, 1) } }, lm);
-    }).catch(function(e){ lm.textContent = e.message; });
+      lc.load(img);
+    }).catch(function(e){ lc.reset(); lm.textContent = e.message; }); });
+  lb.addEventListener('click', function(){
+    var p = colour('primary'), img = lc.result(512, 512);
+    document.getElementById('bp-logo').src = fit(img, 256, 1);
+    send('/admin/branding/logo', { images: {
+      'logo.png': fit(img, 256, 1), 'icon-192.png': fit(img, 192, 1), 'icon-512.png': fit(img, 512, 1),
+      'icon-maskable-512.png': fit(img, 512, .7, p), 'apple-touch-icon.png': fit(img, 180, .82, p), 'qr-logo.png': fit(img, 160, 1) } }, lm);
   });
   var bf = document.getElementById('bg-file'), bb = document.getElementById('bg-upload'), bm = document.getElementById('bg-msg');
-  bf.addEventListener('change', function(){ bb.disabled = !bf.files.length; bm.textContent = ''; });
-  bb.addEventListener('click', function(){
-    loadImage(bf.files[0]).then(function(img){
-      var s = Math.min(1, 1600 / img.width), c = canvas(Math.round(img.width * s), Math.round(img.height * s));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      return send('/admin/branding/background', { image: c.toDataURL('image/jpeg', .82) }, bm);
-    }).catch(function(e){ bm.textContent = e.message; });
-  });
+  var bc = Cropper('bg', function(){ bb.disabled = false; });
+  bf.addEventListener('change', function(){ bb.disabled = true; bm.textContent = ''; if (!bf.files.length) return bc.reset();
+    loadImage(bf.files[0]).then(function(img){ if (img.width < 640) throw new Error('That photo is small. Use one at least 1280 pixels wide.'); bc.load(img); })
+      .catch(function(e){ bc.reset(); bm.textContent = e.message; }); });
+  bb.addEventListener('click', function(){ send('/admin/branding/background', { image: bc.result(1600, 1000).toDataURL('image/jpeg', .82) }, bm); });
 })();
 </script>`, { admin: true, flash });
+}
+
+function cropBox(kind, hint) {
+  const logo = kind === 'logo';
+  return `<div class="crop" id="${kind}-crop" hidden>
+    <canvas width="${logo ? 480 : 640}" height="${logo ? 480 : 400}" class="crop-canvas${logo ? ' is-logo' : ''}" aria-label="${logo ? 'Logo' : 'Background'} crop area. Drag to move."></canvas>
+    <p class="small muted">${esc(hint)}</p>
+    <label class="crop-zoom">Zoom<input type="range" min="1" max="${logo ? 6 : 4}" step="0.01" value="1"></label>
+    <div class="crop-btns">${logo ? '<button type="button" class="btn" data-crop="fit">Show whole logo</button><button type="button" class="btn" data-crop="fill">Fill the square</button>' : '<button type="button" class="btn" data-crop="fill">Reset</button>'}</div>
+  </div>`;
+}
+function wallpaperGallery(list, current) {
+  if (!list.length) return '';
+  const groups = [...new Set(list.map(w => w.group))];
+  return `<div class="wp-gallery">${groups.map(g => `<h3 class="brand-sub">${esc(g)}</h3>
+    <div class="wp-grid">${list.filter(w => w.group === g).map(w => `<form method="post" action="/admin/branding/wallpaper">
+      <input type="hidden" name="id" value="${esc(w.id)}">
+      <button class="wp-item${w.id === current ? ' on' : ''}" aria-pressed="${w.id === current}" title="${esc(w.name)}">
+        <img src="/static/wallpapers/thumbs/${esc(w.id)}.jpg" alt="" width="160" height="100" loading="lazy"><span>${esc(w.name)}</span>
+      </button></form>`).join('')}</div>`).join('')}</div>`;
 }
 
 module.exports = { adminBranding, PRESETS };

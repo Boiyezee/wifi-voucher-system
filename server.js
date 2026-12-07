@@ -447,7 +447,7 @@ route('POST', '/admin/announcements', async (req, res) => {
 route('POST', '/admin/announcements/:id/end', (req, res, { params }) => { db.endAnnouncement(Number(params.id)); redirect(res, '/admin/announcements', flashCookie('ok', 'Announcement taken down.')); }, AN);
 // ---------- branding ----------
 const brandPage = (req, res) => { const b = brand.get();
-  send(res, 200, BV.adminBranding({ b, warnings: brand.checkColours(b.primary, b.accent), hasLogo: brand.hasCustom('logo.png'), hasBg: brand.hasCustom('bg.jpg'), envDefaults: brand.defaultsFor(tenant.ctx()), flash: takeFlash(req, res), canColours: tenant.has('custom_colours'), canLogo: tenant.has('custom_logo') })); };
+  send(res, 200, BV.adminBranding({ b, warnings: brand.checkColours(b.primary, b.accent), hasLogo: brand.hasCustom('logo.png'), hasBg: brand.hasCustom('bg.jpg') || !!brand.get().wallpaper, wallpapers: brand.WALLPAPERS, wallpaper: brand.get().wallpaper, envDefaults: brand.defaultsFor(tenant.ctx()), flash: takeFlash(req, res), canColours: tenant.has('custom_colours'), canLogo: tenant.has('custom_logo') })); };
 route('GET', '/admin/branding', brandPage, A);
 route('POST', '/admin/branding', async (req, res) => {
   const b = await readBody(req);
@@ -466,6 +466,12 @@ route('POST', '/admin/branding/background', async (req, res) => {
   if (!tenant.has('custom_logo')) return json(res, 403, { ok: false, error: 'Your own background photo is not included in your plan.' });
   const b = await readBody(req, 5e6);
   try { brand.saveBackground(b && b.image); json(res, 200, { ok: true }); } catch (e) { json(res, 400, { ok: false, error: e.message }); }
+}, A);
+route('POST', '/admin/branding/wallpaper', async (req, res) => {
+  const b = await readBody(req);
+  try { brand.setWallpaper(String(b.id || '')); } catch (e) { return redirect(res, '/admin/branding#background', flashCookie('error', e.message)); }
+  const w = brand.WALLPAPERS.find(x => x.id === b.id); act(req, 'Changed background', w ? w.name : b.id);
+  redirect(res, '/admin/branding#background', flashCookie('ok', `Background changed to "${w ? w.name : b.id}". It is live now.`));
 }, A);
 route('POST', '/admin/branding/reset-images', async (req, res) => {
   const b = await readBody(req); brand.resetImages(b.which === 'background' ? 'background' : 'logo');

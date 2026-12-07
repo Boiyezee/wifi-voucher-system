@@ -27,6 +27,9 @@ const ASSETS = {
   'qr-logo.png': { file: 'qr-logo.png', mime: 'image/png' },
   'bg.jpg': { file: 'bg-beach.jpg', mime: 'image/jpeg' },
 };
+// Ready-made backgrounds (public/wallpapers): every plan can pick one
+const WALLPAPERS = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'wallpapers', 'wallpapers.json'), 'utf8')); } catch { return []; } })();
+const wallpaperOk = id => WALLPAPERS.some(w => w.id === id);
 const LOGO_SET = ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'qr-logo.png'];
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -53,7 +56,8 @@ function load() {
     contact_intl: pick('contact_intl', D.contact_intl),
     primary: colours && HEX.test(pick('primary', '')) ? pick('primary').toLowerCase() : D.primary.toLowerCase(),
     accent: colours && HEX.test(pick('accent', '')) ? pick('accent').toLowerCase() : D.accent.toLowerCase(),
-    assetsVersion: (s.brand_assets_version || '0') + (tenant.has('custom_logo') ? '' : 'd'),
+    assetsVersion: (s.brand_assets_version || '0') + (tenant.has('custom_logo') ? '' : 'd') + (s.brand_wallpaper ? '-' + s.brand_wallpaper : ''),
+    wallpaper: wallpaperOk(s.brand_wallpaper) ? s.brand_wallpaper : '',
   };
   current.version = crypto.createHash('md5').update(JSON.stringify(current)).digest('hex').slice(0, 8);
   cache.set(t.slug, { current, css: null, featKey: featKey() });
@@ -121,6 +125,10 @@ function getAsset(name) {
   const meta = ASSETS[name]; if (!meta) return null;
   const row = tenant.has('custom_logo') ? db.db.prepare('SELECT mime, data FROM assets WHERE name = ?').get(name) : null;
   if (row) return { mime: row.mime, data: Buffer.from(row.data) };
+  if (name === 'bg.jpg' && get().wallpaper) {
+    const wf = path.join(__dirname, 'public', 'wallpapers', get().wallpaper + '.jpg');
+    if (fs.existsSync(wf)) return { mime: 'image/jpeg', data: fs.readFileSync(wf) };
+  }
   // Built-in images: Blue Hub's own for the main site, a neutral WiFi logo for client sites
   const generic = !tenant.ctx().main && LOGO_SET.includes(name);
   const file = path.join(__dirname, 'public', generic ? 'generic' : '', meta.file);
@@ -145,11 +153,19 @@ function saveLogoSet(images) {
 }
 function saveBackground(dataUrl) {
   const img = decodeImage(dataUrl, ['image/jpeg', 'image/png'], 2.5e6);
+  db.setSettings({ brand_wallpaper: '' });
   db.db.prepare('INSERT INTO assets (name, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at')
     .run('bg.jpg', img.mime, img.data, new Date().toISOString());
   bumpAssets(); refresh();
 }
+// Picking a wallpaper replaces an uploaded background photo
+function setWallpaper(id) {
+  if (!wallpaperOk(id)) throw new Error('Pick one of the backgrounds shown.');
+  db.db.prepare("DELETE FROM assets WHERE name = 'bg.jpg'").run();
+  db.setSettings({ brand_wallpaper: id }); bumpAssets(); refresh();
+}
 function resetImages(which) {
+  if (which === 'background') db.setSettings({ brand_wallpaper: '' });
   const names = which === 'background' ? ['bg.jpg'] : LOGO_SET;
   const del = db.db.prepare('DELETE FROM assets WHERE name = ?'); for (const n of names) del.run(n);
   bumpAssets(); refresh();
@@ -179,7 +195,7 @@ const forgetAll = () => cache.clear();
 const forget = slug => cache.delete(slug);       // after a client's details or plan change
 
 module.exports = { forgetAll,
-  get, refresh, forget, defaultsFor, themedCss, getAsset, saveLogoSet, saveBackground, resetImages, hasCustom,
+  WALLPAPERS, setWallpaper, get, refresh, forget, defaultsFor, themedCss, getAsset, saveLogoSet, saveBackground, resetImages, hasCustom,
   saveSettings, resetSettings, checkColours, contrast, ENV_DEFAULTS, ASSETS,
   url: name => `/brand/${name}?v=${get().assetsVersion}`,
 };

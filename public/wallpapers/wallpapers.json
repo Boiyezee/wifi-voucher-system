@@ -1,0 +1,127 @@
+[
+ {
+  "id": "gradient-bluehub",
+  "name": "Blue Hub night",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-sunset",
+  "name": "Sunset",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-ocean",
+  "name": "Ocean",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-aurora",
+  "name": "Aurora",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-forest",
+  "name": "Forest",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-golden",
+  "name": "Golden hour",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-royal",
+  "name": "Royal purple",
+  "group": "Gradients"
+ },
+ {
+  "id": "gradient-mint",
+  "name": "Fresh mint",
+  "group": "Gradients"
+ },
+ {
+  "id": "pattern-dots",
+  "name": "Dots",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-stripes",
+  "name": "Stripes",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-waves",
+  "name": "Waves",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-triangles",
+  "name": "Triangles",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-bubbles",
+  "name": "Bubbles",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-hexagons",
+  "name": "Honeycomb",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-wifi",
+  "name": "WiFi signals",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-confetti",
+  "name": "Confetti",
+  "group": "Patterns"
+ },
+ {
+  "id": "pattern-grid",
+  "name": "Blueprint",
+  "group": "Patterns"
+ },
+ {
+  "id": "scene-beach",
+  "name": "Palm beach",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-mountains",
+  "name": "Mountain sunrise",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-savanna",
+  "name": "Savanna sunset",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-city",
+  "name": "City at night",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-hills",
+  "name": "Green hills",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-lake",
+  "name": "Forest lake",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-desert",
+  "name": "Desert dunes",
+  "group": "Landscapes"
+ },
+ {
+  "id": "scene-stars",
+  "name": "Starry night",
+  "group": "Landscapes"
+ }
+]

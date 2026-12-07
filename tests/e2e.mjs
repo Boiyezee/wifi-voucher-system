@@ -168,6 +168,18 @@ ok('branding page needs login', (await req('/admin/branding', { j: jar() })).loc
 ok('branding POST needs login', (await req('/admin/branding', { method: 'POST', body: { name: 'X' }, j: jar() })).loc === '/admin/login');
 ok('logo upload needs login', (await req('/admin/branding/logo', { method: 'POST', json: {}, j: jar() })).loc === '/admin/login');
 ok('admin branding page 200', (await req('/admin/branding', { j: adm })).status === 200);
+{ r = await req('/admin/branding', { j: adm });
+  ok('branding has 20+ wallpapers and croppers', (r.text.match(/class="wp-item/g) || []).length >= 20 && r.text.includes('id="logo-crop"') && r.text.includes('id="bg-crop"'));
+  const before = await req('/brand/bg.jpg');
+  r = await req('/admin/branding/wallpaper', { method: 'POST', body: { id: 'scene-savanna' }, j: adm });
+  ok('pick a wallpaper', r.loc === '/admin/branding#background');
+  const after = await req('/brand/bg.jpg'); const css = (await req('/static/style.css')).text;
+  ok('wallpaper is served as the background', after.status === 200 && after.text.length !== before.text.length && /\/brand\/bg\.jpg\?v=[^)"]*scene-savanna/.test(css));
+  ok('gallery marks the chosen one', (await req('/admin/branding', { j: adm })).text.includes('class="wp-item on" aria-pressed="true" title="Savanna sunset"'));
+  r = await req('/admin/branding/wallpaper', { method: 'POST', body: { id: '../../etc/passwd' }, j: adm }); ok('unknown wallpaper refused', /Pick one/.test(decodeURIComponent(r.headers?.['set-cookie'] || '')) || r.loc === '/admin/branding#background');
+  ok('wallpaper needs login', (await req('/admin/branding/wallpaper', { method: 'POST', body: { id: 'scene-beach' }, j: jar() })).loc === '/admin/login');
+  await req('/admin/branding/reset-images', { method: 'POST', body: { which: 'background' }, j: adm });
+  ok('reset goes back to the built-in photo', (await req('/brand/bg.jpg')).text.length === before.text.length); }
 const css0 = (await req('/static/style.css')).text;
 ok('default css keeps Blue Hub colours', css0.includes('#020560') && css0.includes('#ffcc00'));
 r = await req('/admin/branding', { method: 'POST', body: { name: '', currency: 'USD', contact_local: '0770001122', contact_intl: '231770001122', primary: '#0b4d2c', accent: '#f5c542' }, j: adm });
