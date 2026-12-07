@@ -173,6 +173,7 @@ const views = {
     return layout('Connect', `
 <div class="v-layout">
 <div class="v-col v-col-main">
+${tenant.ctx().main ? `<div class="v-hello"><img src="/static/mascot-face.jpg" alt="" width="64" height="64"><p><b>Hi, welcome to ${esc(brand.get().name)} WiFi!</b> Type your voucher code to get online${payMethods.length ? ', or buy one with mobile money' : ''}.</p></div>` : ''}
 <div class="v-card">
   <img class="v-logo" src="${brand.url('logo.png')}" alt="${esc(brand.get().name)} logo">
   <h1 class="v-title">SIGN IN</h1>
