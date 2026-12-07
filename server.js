@@ -15,6 +15,7 @@ const BV = require('./brandviews');
 const tenant = require('./tenant');
 const platform = require('./platform');
 const OV = require('./ownerviews');
+const LV = require('./landingviews');
 const SV = require('./staffviews');
 const auth = require('./auth');
 const emails = require('./emails');
@@ -675,10 +676,21 @@ route('POST', '/admin/account/password', async (req, res) => {
 }, TONLY);
 
 // ---------- public sign-up for new client sites ----------
+// Landing page for businesses, with the sign-up form built in
+route('GET', '/business', (req, res) => send(res, 200, LV.landing({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
+route('GET', '/business/signin', (req, res, { query }) => {
+  const site = String(query.site || '').trim().toLowerCase().replace(/^https?:\/\/[^/]+\//, '').replace(/^\/+|\/.*$/g, '');
+  const c = site && platform.get(site);
+  if (c) return redirect(res, `/${c.slug}/admin/login`);
+  send(res, 404, LV.landing({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req), signinSite: site,
+    signinError: site ? `We couldn't find a site called "${site}". Check the spelling, or create a new site below.` : 'Type your site name.' }));
+}, { mainOnly: true });
 route('GET', '/signup', (req, res) => send(res, 200, OV.signup({ plans: platform.plans(), settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
 route('POST', '/signup', async (req, res) => {
   const b = await readBody(req); const plans = platform.plans(), settings = platform.settings();
-  const again = error => send(res, 400, OV.signup({ plans, settings, values: b, error, host: hostLabel(req) }));
+  const again = error => send(res, 400, b.from === 'landing'
+    ? LV.landing({ plans, settings, values: b, error, host: hostLabel(req) })
+    : OV.signup({ plans, settings, values: b, error, host: hostLabel(req) }));
   if (limited('signup:' + clientIp(req), 5)) return again('Too many sign-ups from this connection. Please try again later.');
   let c;
   try { c = platform.signup({ ...b, phone: normPhone(b.phone) }); } catch (e) { return again(e.message); }

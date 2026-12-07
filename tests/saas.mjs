@@ -40,6 +40,18 @@ await sleep(400);
   ok('client emailed that sign-up was received', !!mailTo('ama@example.com', 'We received your sign-up')); }
 ok('password stored hashed', pdb().prepare("SELECT pw_hash FROM clients WHERE slug='greenwave'").get().pw_hash.startsWith('scrypt$'));
 ok('signup not on client sites', (await req('/greenwave/signup')).status !== 200);
+// business landing page
+r = await req('/business'); ok('landing page 200', r.status === 200 && r.text.includes('Turn your WiFi into') && r.text.includes('name="from" value="landing"'));
+ok('landing shows plans and routers', r.text.includes('Choose Standard') && r.text.includes('MikroTik') && r.text.includes('TP-Link Omada'));
+ok('landing linked from portal footer', (await req('/')).text.includes('href="/business"'));
+ok('landing not on client sites', (await req('/greenwave/business')).status !== 200);
+r = await req('/signup', { method: 'POST', body: { ...SU, slug: 'landwave', business: 'Land Wave', password2: 'x', from: 'landing' } });
+ok('landing sign-up error stays on landing page', r.status === 400 && r.text.includes('do not match') && r.text.includes('Turn your WiFi into') && r.text.includes('value="Land Wave"'));
+r = await req('/signup', { method: 'POST', body: { ...SU, slug: 'landwave', business: 'Land Wave', from: 'landing' } });
+ok('landing sign-up works', r.status === 200 && r.text.includes('waiting for approval') && !!pdb().prepare("SELECT 1 FROM clients WHERE slug='landwave'").get());
+r = await req('/business/signin?site=GreenWave'); ok('sign-in finds site', r.status === 303 && r.loc === '/greenwave/admin/login');
+r = await req('/business/signin?site=nosuchsite'); ok('sign-in unknown site', r.status === 404 && r.text.includes('find a site called'));
+ok('business is a reserved address', (await req('/signup', { method: 'POST', body: { ...SU, slug: 'business' } })).text.includes('reserved'));
 
 // ---------- pending site ----------
 r = await req('/greenwave'); ok('bare address redirects to slash', r.status === 303 && r.loc === '/greenwave/');

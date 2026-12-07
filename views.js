@@ -82,7 +82,7 @@ function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle
 <meta name="apple-mobile-web-app-title" content="${esc(brand.get().name)}">
 <link rel="stylesheet" href="/static/style.css?v=${cssV()}"></head>
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
-${!admin && bodyClass !== 'auth' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
+${!admin && bodyClass !== 'auth' && bodyClass !== 'lp' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
 ${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>${isCashier() ? esc(tenant.ctx().user.name) + ' · Cashier' : 'Admin'}</span></a>
 <nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
   : [['/admin', 'Dashboard'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
@@ -92,9 +92,9 @@ ${admin && !topbar && (tenant.ctx().user || {}).actor === 'owner' ? `<div class=
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
 </main>
-<footer class="site-foot">© ${new Date().getFullYear()} Supreme World Corporation. All rights reserved.</footer>
+<footer class="site-foot">© ${new Date().getFullYear()} Supreme World Corporation. All rights reserved.${!admin && tenant.ctx().main && !/\b(lp|su)\b/.test(bodyClass || '') ? ' <a href="/business">Run a hotspot? Get your own voucher site</a>' : ''}</footer>
 <div class="busy" hidden><div class="busy-ring"></div></div>
-${!admin && bodyClass !== 'auth' ? ANN_SCRIPT : ''}
+${!admin && bodyClass !== 'auth' && bodyClass !== 'lp' ? ANN_SCRIPT : ''}
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
 (function(){ var cur = document.querySelector('.topbar nav a[aria-current="page"]'); if (cur && cur.parentNode.scrollWidth > cur.parentNode.clientWidth) cur.parentNode.scrollLeft = cur.offsetLeft - 12; })();

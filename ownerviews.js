@@ -17,7 +17,7 @@ const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentCo
 function topbar(title, pending) {
   const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings']];
   return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
-<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}</a>`).join('')}<a href="/signup" target="_blank" rel="noopener">Sign-up page ↗</a></nav>
+<nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
 <form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
 }
 const page = (title, body, { flash, pending } = {}) => layout(title, body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
@@ -109,7 +109,7 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host 
   q.addEventListener('input', apply);
 })();
 </script>
-${rows.length === 1 ? `<p class="muted">No clients yet. Share your sign-up page: <a href="/signup" target="_blank" rel="noopener">${esc(host)}/signup</a></p>` : ''}`, { flash, pending });
+${rows.length === 1 ? `<p class="muted">No clients yet. Share your landing page: <a href="/business" target="_blank" rel="noopener">${esc(host)}/business</a></p>` : ''}`, { flash, pending });
 }
 
 function client({ c, plans, settings, stats, currency, payments, flash, pending, host }) {
@@ -231,27 +231,19 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
 function featureList(p) {
   return `<ul class="su-feats">${Object.entries(tenant.FEATURES).map(([f, l]) => `<li class="${p.features[f] ? 'yes' : 'no'}">${p.features[f] ? '✓' : '✕'} ${esc(l)}</li>`).join('')}</ul>`;
 }
-function signup({ plans, settings, values = {}, error, host }) {
+const SLUG_SCRIPT = `<script>
+(function(){ var biz = document.getElementById('su-biz'), slug = document.getElementById('su-slug'), touched = !!slug.value;
+  slug.addEventListener('input', function(){ touched = true; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); });
+  biz.addEventListener('input', function(){ if (!touched) slug.value = biz.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); });
+})();
+</script>`;
+function signupCard({ plans, settings, values = {}, error, host, from, title = 'Create your site' }) {
   const v = k => esc(values[k] || '');
   const sel = values.plan || (plans[1] || plans[0]).id;
-  const trial = Number(settings.trial_days);
-  const perks = [['🎟️', 'Printed vouchers & QR codes', 'Generate, print and sell WiFi time in minutes.'],
-    ['📱', 'Mobile money', 'Customers pay with MTN MoMo or Orange Money.'],
-    ['🎨', 'Your name, colours & logo', 'Your customers see your business, not ours.'],
-    ['👥', 'Cashiers & resellers', 'Let staff and shops sell for you.']];
-  return layout('Get your WiFi voucher site', `
-<div class="su-wrap">
-  <aside class="su-intro">
-    <p class="su-kicker">${esc(V.BRAND)} for businesses</p>
-    <h1>Get your own WiFi voucher site</h1>
-    <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''}</p>
-    <ul class="su-perks">${perks.map(([i, t, d]) => `<li><span class="su-ico" aria-hidden="true">${i}</span><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>
-    <ol class="su-steps"><li><b>Sign up</b><span>Takes 2 minutes</span></li><li><b>We approve</b><span>Usually the same day</span></li><li><b>Start selling</b><span>Set prices, print vouchers</span></li></ol>
-  </aside>
-  <div class="auth-card su-card">
-    <h2 class="su-form-title">Create your site</h2>
+  return `  <div class="auth-card su-card">
+    <h2 class="su-form-title">${esc(title)}</h2>
     ${error ? `<div class="auth-error" role="alert">${esc(error)}</div>` : ''}
-    <form method="post" action="/signup" class="su-form" novalidate>
+    <form method="post" action="/signup#start" class="su-form" novalidate>${from ? `<input type="hidden" name="from" value="${esc(from)}">` : ''}
       <label for="su-biz">Business name</label>
       <input id="su-biz" name="business" value="${v('business')}" maxlength="40" required placeholder="e.g. GreenWave WiFi">
       <label for="su-slug">Your site address</label>
@@ -274,14 +266,26 @@ function signup({ plans, settings, values = {}, error, host }) {
       <button class="auth-btn">Create my site</button>
     </form>
     <p class="auth-note">We check every new site before it goes live. You pay after approval.</p>
-  </div>
+  </div>`;
+}
+function signup({ plans, settings, values = {}, error, host }) {
+  const trial = Number(settings.trial_days);
+  const perks = [['🎟️', 'Printed vouchers & QR codes', 'Generate, print and sell WiFi time in minutes.'],
+    ['📱', 'Mobile money', 'Customers pay with MTN MoMo or Orange Money.'],
+    ['🎨', 'Your name, colours & logo', 'Your customers see your business, not ours.'],
+    ['👥', 'Cashiers & resellers', 'Let staff and shops sell for you.']];
+  return layout('Get your WiFi voucher site', `
+<div class="su-wrap">
+  <aside class="su-intro">
+    <p class="su-kicker">${esc(V.BRAND)} for businesses</p>
+    <h1>Get your own WiFi voucher site</h1>
+    <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''} <a class="su-more" href="/business">See all features &amp; pricing →</a></p>
+    <ul class="su-perks">${perks.map(([i, t, d]) => `<li><span class="su-ico" aria-hidden="true">${i}</span><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>
+    <ol class="su-steps"><li><b>Sign up</b><span>Takes 2 minutes</span></li><li><b>We approve</b><span>Usually the same day</span></li><li><b>Start selling</b><span>Set prices, print vouchers</span></li></ol>
+  </aside>
+  ${signupCard({ plans, settings, values, error, host })}
 </div>
-<script>
-(function(){ var biz = document.getElementById('su-biz'), slug = document.getElementById('su-slug'), touched = !!slug.value;
-  slug.addEventListener('input', function(){ touched = true; slug.value = slug.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); });
-  biz.addEventListener('input', function(){ if (!touched) slug.value = biz.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30); });
-})();
-</script>`, { bodyClass: 'auth su', docTitle: V.BRAND });
+${SLUG_SCRIPT}`, { bodyClass: 'auth su', docTitle: V.BRAND });
 }
 function signupDone({ c, settings, host }) {
   return layout('Thank you', `
@@ -375,7 +379,7 @@ function sites({ sites, host, pending }) {
 <h1>Sites</h1>
 <p class="muted lead">Every part of every site. You're signed in as the owner, so admin pages open straight away without their passwords. A yellow banner at the top reminds you when you're inside a site.</p>
 <section class="card site-card"><h2>Platform</h2><div class="sec-links">
-  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
+  ${link('/owner', 'Overview')}${link('/owner/activity', 'Activity, all sites')}${link('/owner/billing', 'Billing')}${link('/owner/plans', 'Plans & settings')}${link('/business', 'Business landing page')}${link('/signup', 'Client sign-up page')}${link('/admin/login', 'Admin sign-in page')}
 </div></section>
 ${sites.map(card).join('')}`, { pending });
 }
@@ -403,4 +407,4 @@ function billing({ payments, income, settings, pending }) {
 </table></div>`, { pending });
 }
 
-module.exports = { sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

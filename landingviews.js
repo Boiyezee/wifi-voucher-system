@@ -1,0 +1,165 @@
+// Public landing page for businesses that want their own WiFi voucher site (main site only, at /business).
+const V = require('./views');
+const { esc, layout } = V;
+const OV = require('./ownerviews');
+
+const ROUTERS = ['MikroTik', 'TP-Link Omada', 'Ubiquiti UniFi', 'Cisco Meraki', 'OpenWrt / OpenNDS', 'CoovaChilli', 'pfSense', 'Fortinet', 'Aruba', 'Ruckus', 'Cambium', 'Any RADIUS router'];
+
+const ico = {
+  ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v12" stroke-dasharray="2 2"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  brush: '<path d="M18 3l3 3-9 9-3-3z"/><path d="M9 12c-3 0-5 2-5 5 0 1-1 2-2 2 3 2 9 1 10-4"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.5 4.5"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/>',
+  megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+};
+const svg = (k, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[k]}</svg>`;
+
+function landing({ plans, settings, host, values = {}, error, signinError, signinSite = '' }) {
+  const trial = Number(settings.trial_days) || 0;
+  const cur = settings.currency;
+  const startLabel = trial ? `Start your ${trial}-day free trial` : 'Create your site';
+  const fromPrice = Math.min(...plans.map(p => Number(p.price) || 0));
+  const reco = (plans[1] || plans[0]).id;
+  const wa = settings.contact_intl ? `https://wa.me/${esc(settings.contact_intl)}?text=${encodeURIComponent('Hello, I would like to know more about getting a WiFi voucher site.')}` : '';
+
+  const features = [
+    ['ticket', 'lp-tile-wide', 'Vouchers', 'Print WiFi vouchers in seconds', 'Make a batch of codes for any plan, such as 1 hour, 1 day or 1 week, and print them as cards with QR codes. Customers type the code and get online.'],
+    ['phone', '', 'Mobile money', 'Customers pay by MoMo', 'Customers buy time on their phone with MTN MoMo or Orange Money, and you confirm the payment.'],
+    ['brush', '', 'Your brand', 'Your name, colours and logo', 'Customers see your business on every page, not ours. Pick from 22 colour themes or use your own.'],
+    ['users', '', 'Team', 'Cashiers and resellers', 'Give staff their own sign-in, and let shops buy vouchers in bulk to resell.'],
+    ['chart', '', 'Reports', 'Know what you earned today', 'See sales, active vouchers and payments on one dashboard, by day, by plan and by person.'],
+  ];
+  const tabs = [
+    ['owner', 'For you', 'Run the whole hotspot from your phone', ['Set your own plans and prices', 'See every sale and payment as it happens', 'Turn staff and resellers on or off at any time']],
+    ['cashier', 'For cashiers', 'Sell at the counter in seconds', ['Their own sign-in with only what they need', 'Print a voucher and hand it over', 'Every sale is recorded against their name']],
+    ['reseller', 'For resellers', 'Shops sell your WiFi for you', ['Resellers buy vouchers in bulk from their balance', 'They print and sell at their own price', 'You track each reseller\'s stock and sales']],
+    ['customer', 'For customers', 'Get online without asking anyone', ['Open the WiFi and your page appears', 'Type a voucher code, or pay by mobile money', 'See time left and reconnect with the same code']],
+  ];
+  const faqs = [
+    ['What do I need to get started?', `A WiFi router and an internet connection. Sign up, and once your site is approved you can set your prices and print vouchers the same day. We help you connect your router.`],
+    ['Which routers does it work with?', `There is built-in support for ${ROUTERS.slice(0, -1).join(', ')}, and any router that can use RADIUS. You add your router in your admin area by typing in its details.`],
+    ['How do my customers pay?', `They can buy a printed voucher from you, a cashier or a reseller with cash. On plans with mobile money, they can also pay by MoMo from your site.`],
+    ['How do I pay for my site?', `You pay monthly${trial ? `, after your ${trial}-day free trial` : ''}. We contact you after approval and you pay by mobile money. There is no contract.`],
+    ['Can I change my plan later?', `Yes. Contact us${settings.contact_local ? ` on ${esc(settings.contact_local)}` : ''} and we move you to another plan. Your vouchers, sales and settings stay as they are.`],
+    ['What address will my customers use?', `Your site gets its own address, ${esc(host)}/your-name. You choose the name when you sign up.`],
+  ];
+
+  return layout('WiFi voucher software for your business', `
+<header class="lp-nav" id="top">
+  <a class="lp-logo" href="/business"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><span>${esc(V.BRAND)}<small>for business</small></span></a>
+  <nav class="lp-links" aria-label="Page sections"><a href="#features">Features</a><a href="#how">How it works</a><a href="#routers">Routers</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+  <div class="lp-nav-cta"><a class="lp-signin-link" href="#signin">Sign in</a><a class="lp-btn lp-btn-sm" href="#start">Get started</a></div>
+</header>
+
+<section class="lp-hero">
+  <div class="lp-hero-copy">
+    <p class="lp-kicker">WiFi voucher software</p>
+    <h1>Turn your WiFi into <span>steady income</span></h1>
+    <p class="lp-lead">Sell internet time with printed vouchers and mobile money, from a site with your own name and colours. Manage it all from your phone.</p>
+    <div class="lp-cta-row"><a class="lp-btn" href="#start">${esc(startLabel)}</a><a class="lp-btn lp-btn-ghost" href="#pricing">See plans &amp; pricing</a></div>
+    <ul class="lp-assure"><li>${svg('check', 16)}No contract</li><li>${svg('check', 16)}Pay after approval</li><li>${svg('check', 16)}Plans from ${OV.cash(cur, fromPrice)}/month</li></ul>
+  </div>
+  <div class="lp-hero-art" aria-hidden="true">
+    <div class="lp-phone">
+      <div class="lp-phone-top"><span class="lp-dot"></span>Your WiFi</div>
+      <div class="lp-phone-title">Enter your voucher</div>
+      <div class="lp-phone-code">7K4P-92QX</div>
+      <div class="lp-phone-btn">Connect</div>
+      <div class="lp-phone-prices"><span><b>1 hour</b>${esc(cur)} 25</span><span><b>1 day</b>${esc(cur)} 100</span><span><b>1 week</b>${esc(cur)} 500</span></div>
+    </div>
+    <div class="lp-float lp-float-a"><span class="lp-float-ico">${svg('ticket', 18)}</span><div><b>Voucher sold</b><small>1 day · ${esc(cur)} 100</small></div></div>
+    <div class="lp-float lp-float-b"><span class="lp-float-ico">${svg('phone', 18)}</span><div><b>MoMo payment</b><small>Confirmed</small></div></div>
+    <div class="lp-float lp-float-c"><small>Sales this week</small><div class="lp-bars"><i style="height:40%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:80%"></i><i style="height:66%"></i><i style="height:92%"></i><i style="height:74%"></i></div></div>
+  </div>
+</section>
+
+<section class="lp-strip" id="routers" aria-labelledby="lp-routers-h">
+  <h2 id="lp-routers-h">Works with the routers you already use</h2>
+  <ul>${ROUTERS.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+</section>
+
+<section class="lp-sec" id="features">
+  <div class="lp-sec-head"><p class="lp-kicker">Features</p><h2>Everything you need to sell WiFi</h2><p>One site for selling, collecting payments and keeping track, without spreadsheets or paper lists.</p></div>
+  <div class="lp-bento">
+    ${features.map(([i, cls, tag, h, d]) => `<article class="lp-tile ${cls}"><span class="lp-tile-ico">${svg(i)}</span><p class="lp-tag">${tag}</p><h3>${h}</h3><p>${d}</p></article>`).join('')}
+    <article class="lp-tile lp-tile-wide"><span class="lp-tile-ico">${svg('wifi')}</span><p class="lp-tag">Routers</p><h3>Connects to your router</h3><p>Customers join your WiFi and your page opens by itself. The time on the voucher starts when they connect, and you add your router by typing in its details.</p></article>
+    <article class="lp-tile lp-tile-dark"><span class="lp-tile-ico">${svg('megaphone')}</span><p class="lp-tag">Announcements</p><h3>Talk to every customer</h3><p>Post a notice, such as an offer or planned downtime, and it shows on your WiFi page.</p><a class="lp-btn lp-btn-sm" href="#start">Try it free</a></article>
+  </div>
+</section>
+
+<section class="lp-sec lp-sec-tint" aria-labelledby="lp-tabs-h">
+  <div class="lp-sec-head"><p class="lp-kicker">One system, four views</p><h2 id="lp-tabs-h">Built for everyone in your business</h2></div>
+  <div class="lp-tabs" role="tablist">${tabs.map(([id, l], n) => `<button type="button" role="tab" id="lp-tab-${id}" aria-controls="lp-pane-${id}" aria-selected="${n === 0}"${n ? ' tabindex="-1"' : ''}>${l}</button>`).join('')}</div>
+  ${tabs.map(([id, l, h, items], n) => `<div class="lp-pane" role="tabpanel" id="lp-pane-${id}" aria-labelledby="lp-tab-${id}"${n ? ' hidden' : ''}>
+    <div><h3>${h}</h3><ul>${items.map(x => `<li>${svg('check', 18)}${esc(x)}</li>`).join('')}</ul></div>
+    <div class="lp-pane-art" aria-hidden="true">${svg(['chart', 'ticket', 'users', 'wifi'][n], 64)}</div>
+  </div>`).join('')}
+</section>
+
+<section class="lp-sec" id="how">
+  <div class="lp-sec-head"><p class="lp-kicker">How it works</p><h2>Up and running in three steps</h2></div>
+  <ol class="lp-steps">
+    <li><b>Sign up</b><p>Choose your site name and plan. It takes about 2 minutes.</p></li>
+    <li><b>We approve your site</b><p>We check every new site, usually the same day, and help you connect your router.</p></li>
+    <li><b>Start selling</b><p>Set your prices, print vouchers and turn on mobile money.</p></li>
+  </ol>
+</section>
+
+<section class="lp-sec lp-sec-tint" id="pricing">
+  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : ''}Prices in ${esc(cur)}. Change plan whenever you need to.</p></div>
+  <div class="lp-plans">
+    ${plans.map(p => `<article class="lp-plan${p.id === reco ? ' lp-plan-reco' : ''}">
+      ${p.id === reco ? '<span class="lp-plan-flag">Recommended</span>' : ''}
+      <h3>${esc(p.name)}</h3>
+      <p class="lp-plan-price">${OV.cash(cur, p.price)}<small>/month</small></p>
+      <a class="lp-btn${p.id === reco ? '' : ' lp-btn-line'}" href="#start" data-plan="${esc(p.id)}">Choose ${esc(p.name)}</a>
+      ${OV.featureList(p)}
+    </article>`).join('')}
+  </div>
+</section>
+
+<section class="lp-sec" id="faq">
+  <div class="lp-sec-head"><p class="lp-kicker">Questions</p><h2>Frequently asked questions</h2></div>
+  <div class="lp-faq">${faqs.map(([q, a], n) => `<details${n === 0 ? ' open' : ''}><summary>${esc(q)}</summary><p>${a}</p></details>`).join('')}</div>
+</section>
+
+<section class="lp-join" id="start">
+  <div class="lp-join-copy">
+    <p class="lp-kicker">Get started</p>
+    <h2>Create your WiFi voucher site today</h2>
+    <p>${trial ? `Your first ${trial} days are free. ` : ''}Fill in the form and we will contact you when your site is approved.</p>
+    <ul class="lp-assure lp-assure-col"><li>${svg('check', 16)}Your own address: ${esc(host)}/your-name</li><li>${svg('check', 16)}Help connecting your router</li><li>${svg('check', 16)}Pay monthly by mobile money</li></ul>
+    ${wa ? `<a class="lp-btn lp-btn-ghost lp-wa" href="${wa}" target="_blank" rel="noopener">Questions? Message us on WhatsApp</a>` : ''}
+    <form class="lp-signin" id="signin" method="get" action="/business/signin">
+      <label for="lp-site">Already have a site? Sign in</label>
+      ${signinError ? `<p class="lp-signin-err" role="alert">${esc(signinError)}</p>` : ''}
+      <div class="lp-signin-row"><span>${esc(host)}/</span><input id="lp-site" name="site" value="${esc(signinSite)}" placeholder="your-site" autocapitalize="none" spellcheck="false" required><button class="lp-btn lp-btn-sm">Go</button></div>
+    </form>
+  </div>
+  ${OV.signupCard({ plans, settings, values: { plan: reco, ...values }, error, host, from: 'landing', title: startLabel })}
+</section>
+
+<footer class="lp-foot">
+  <div class="lp-foot-brand"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><b>${esc(V.BRAND)}</b><p>WiFi voucher sites for hotspots, shops, guesthouses and campuses.</p></div>
+  <div><h4>Product</h4><a href="#features">Features</a><a href="#routers">Routers</a><a href="#pricing">Pricing</a></div>
+  <div><h4>Get started</h4><a href="#start">Create your site</a><a href="#signin">Sign in</a><a href="#faq">FAQ</a></div>
+  <div><h4>Contact</h4>${settings.contact_local ? `<a href="tel:${esc(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
+</footer>
+${OV.SLUG_SCRIPT}
+<script>
+(function(){
+  var tabs = document.querySelectorAll('.lp-tabs [role=tab]');
+  function pick(t){ tabs.forEach(function(b){ var on = b === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; document.getElementById(b.getAttribute('aria-controls')).hidden = !on; }); }
+  tabs.forEach(function(t, i){
+    t.addEventListener('click', function(){ pick(t); });
+    t.addEventListener('keydown', function(e){ var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; var n = tabs[(i + d + tabs.length) % tabs.length]; pick(n); n.focus(); });
+  });
+  document.querySelectorAll('[data-plan]').forEach(function(a){ a.addEventListener('click', function(){ var r = document.querySelector('.su-plan input[value="' + a.getAttribute('data-plan') + '"]'); if (r) r.checked = true; }); });
+})();
+</script>`, { bodyClass: 'lp', docTitle: V.BRAND });
+}
+
+module.exports = { landing, ROUTERS };

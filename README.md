@@ -75,7 +75,8 @@ Tip: if the host has no persistent disk (e.g. Render free plan), put the brandin
 ## Control Panel: hosting voucher sites for clients
 One deployment can host many clients, each with their own voucher site at `yoursite.com/<name>/`.
 
-- **Clients sign up** at `/signup`: business name, the address they want, contact, plan and an admin password. Their site is created but stays offline until you approve it.
+- **Business landing page** at `/business`: features, supported routers, live plan prices, FAQ, a "find my site" sign-in and the sign-up form, all on one page. Share this link with businesses.
+- **Clients sign up** at `/business` or `/signup`: business name, the address they want, contact, plan and an admin password. Their site is created but stays offline until you approve it.
 - **You manage everything at `/owner`** (sign in with `OWNER_PASSWORD`):
   - approve or reject sign-ups, choosing the plan and a free trial or paid period
   - record payments (extends the paid-until date), set the date by hand, change plan, suspend / reactivate, delete

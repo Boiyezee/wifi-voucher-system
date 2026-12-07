@@ -11,7 +11,7 @@ const run = (t, fn) => als.run(t, fn);
 // Addresses used by the app itself, so they can't be taken as a client address
 const RESERVED = new Set(['admin', 'static', 'brand', 'buy', 'order', 'status', 'redeem', 'api', 'loading', 'offline',
   'healthz', 'owner', 'signup', 'login', 'logout', 'www', 'app', 'help', 'support', 'about', 'terms', 'privacy',
-  'agent', 'agents', 'favicon.ico', 'robots.txt', 'sw.js', 'qr.svg', 'manifest.webmanifest', 'announcements.json', 'bluehub', 'blue-hub']);
+  'agent', 'agents', 'business', 'pricing', 'favicon.ico', 'robots.txt', 'sw.js', 'qr.svg', 'manifest.webmanifest', 'announcements.json', 'bluehub', 'blue-hub']);
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
 const validSlug = s => SLUG.test(s || '') && !RESERVED.has(s) && !s.includes('--');
 
