@@ -139,13 +139,15 @@ ${lpNav('')}
 </section>
 
 <section class="lp-sec lp-sec-tint" id="pricing">
-  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Pay in ${esc(cur)}${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? ' or US dollars' : ''}. Change plan whenever you need to.</p></div>
+  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Pay in ${esc(cur)}${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? ' or US dollars' : ''}. Change plan whenever you need to.</p>
+  ${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? `<div class="lp-cur" role="group" aria-label="Show prices in"><button type="button" data-cur="LRD" aria-pressed="true">${esc(cur)}</button><button type="button" data-cur="USD" aria-pressed="false">USD</button></div>` : ''}</div>
   <div class="lp-plans">
     ${plans.map(p => `<article class="lp-plan${p.id === reco ? ' lp-plan-reco' : ''}">
       ${p.id === reco ? '<span class="lp-plan-flag">Recommended</span>' : ''}
       <h3>${esc(p.name)}</h3>
-      <p class="lp-plan-price">${OV.cash(cur, p.price)}<small>/month</small></p>
-      ${cur !== 'USD' && Number(p.price_usd) > 0 ? `<p class="lp-plan-usd">or ${OV.cash('USD', p.price_usd)} a month</p>` : ''}
+      ${(() => { const hasUsd = cur !== 'USD' && Number(p.price_usd) > 0, l = OV.cash(cur, p.price), u = hasUsd ? OV.cash('USD', p.price_usd) : l;
+        return `<p class="lp-plan-price" data-LRD="${l}" data-USD="${u}">${l}<small>/month</small></p>
+      ${cur !== 'USD' ? `<p class="lp-plan-usd" data-LRD="${hasUsd ? `or ${u} a month` : ''}" data-USD="${hasUsd ? `or ${l} a month` : `Paid in ${esc(cur)} only`}">${hasUsd ? `or ${u} a month` : ''}</p>` : ''}`; })()}
       <a class="lp-btn${p.id === reco ? '' : ' lp-btn-line'}" href="#start" data-plan="${esc(p.id)}">Choose ${esc(p.name)}</a>
       ${OV.featureList(p)}
     </article>`).join('')}
@@ -190,7 +192,22 @@ ${OV.SLUG_SCRIPT}
 <script>
 // Animations: everything is visible without this script, and it does nothing for people who ask for less motion
 (function(){
-  if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var reduce = !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // LRD / USD switch on the pricing cards
+  var curBtns = document.querySelectorAll('.lp-cur button');
+  function showCur(c, animate){
+    curBtns.forEach(function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-cur') === c ? 'true' : 'false'); });
+    document.querySelectorAll('.lp-plan').forEach(function(card){
+      var p = card.querySelector('.lp-plan-price'), u = card.querySelector('.lp-plan-usd');
+      if (p && p.firstChild) { p._run = (p._run || 0) + 1; p.firstChild.nodeValue = p.getAttribute('data-' + c); }
+      if (u) u.textContent = u.getAttribute('data-' + c);
+      if (animate && !reduce && card.classList.contains('in')) countUp(card);
+    });
+    try { localStorage.setItem('bh-cur', c); } catch (e) {}
+  }
+  curBtns.forEach(function(b){ b.addEventListener('click', function(){ showCur(b.getAttribute('data-cur'), true); }); });
+  try { if (curBtns.length && localStorage.getItem('bh-cur') === 'USD') showCur('USD', false); } catch (e) {}
+  if (reduce) return;
   var root = document.documentElement; root.classList.add('lp-anim');
   // hero entrance
   requestAnimationFrame(function(){ setTimeout(function(){ root.classList.add('lp-go'); }, 60); });
@@ -213,8 +230,8 @@ ${OV.SLUG_SCRIPT}
   function countUp(card){
     var p = card.querySelector('.lp-plan-price'); if (!p || !p.firstChild || p.firstChild.nodeType !== 3) return;
     var txt = p.firstChild.nodeValue, m = txt.match(/([0-9,]+)([^0-9]*)$/); if (!m) return;
-    var pre = txt.slice(0, m.index), end = parseInt(m[1].replace(/,/g, ''), 10), t0 = null;
-    function step(t){ if (!t0) t0 = t; var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3);
+    var pre = txt.slice(0, m.index), end = parseInt(m[1].replace(/,/g, ''), 10), t0 = null, run = (p._run || 0) + 1; p._run = run;
+    function step(t){ if (p._run !== run) return; if (!t0) t0 = t; var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3);
       p.firstChild.nodeValue = pre + Math.round(end * e).toLocaleString('en-US') + m[2]; if (k < 1) requestAnimationFrame(step); }
     requestAnimationFrame(step);
   }

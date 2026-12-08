@@ -1461,3 +1461,9 @@ li.next .setup-tick{border-color:#ffcc00}
 .pm-switch input,.pm-curs input{width:18px !important;flex:0 0 auto;margin:0}
 .pm-curs .check{flex-direction:row !important}
 .lp-plan-reco .lp-plan-usd{color:rgba(255,255,255,.78)}
+/* LRD / USD switch on the landing pricing */
+.lp-cur{display:inline-flex;gap:4px;padding:4px;margin-top:1rem;border-radius:99px;background:#fff;box-shadow:0 2px 10px rgba(2,5,96,.1);border:1px solid #e3e5f3}
+.lp-cur button{border:0;background:none;font:inherit;font-weight:700;color:#020560;padding:.5rem 1.3rem;border-radius:99px;cursor:pointer;transition:background .2s,color .2s}
+.lp-cur button[aria-pressed="true"]{background:#020560;color:#fff}
+.lp-cur button:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
+.lp-plan-usd:empty{display:none}

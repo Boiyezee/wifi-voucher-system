@@ -246,6 +246,7 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   await req(`/owner/clients/${cid}/payment`, { method: 'POST', body: { amount: '8', days: '30', currency: 'USD', note: 'cash' }, j: own });
   ok('manual payment in USD', !!pdb().prepare("SELECT 1 FROM client_payments WHERE amount = 8 AND currency = 'USD'").get());
   r = await req('/owner/billing', { j: own }); ok('income shown per currency', /Income all time<\/span><b>LRD [\d,]+ · USD 24<\/b>/.test(r.text));
+  r = await req('/business'); ok('landing has LRD/USD switch with both prices', r.text.includes('class="lp-cur"') && r.text.includes('data-USD="USD 16"') && r.text.includes('data-LRD="LRD 3,000"'));
   r = await req('/business'); ok('landing shows USD prices + ways to pay', r.text.includes('or USD 8 a month') && r.text.includes('or US dollars') && r.text.includes('Bank transfer'.toLowerCase()));
   await req(`/owner/plans`, { method: 'POST', body: Object.fromEntries(['basic', 'standard', 'pro'].flatMap((id, i) => [[`${id}_name`, ['Basic', 'Standard', 'Pro'][i]], [`${id}_price`, String([1500, 3000, 5000][i])], [`${id}_price_usd`, String([8, 0, 27][i])]])), j: own });
   ok('USD price saved', pdb().prepare("SELECT value FROM psettings WHERE key = 'plans'").get().value.includes('"price_usd":0'));
