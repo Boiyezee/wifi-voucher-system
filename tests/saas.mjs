@@ -95,6 +95,7 @@ const cid = pdb().prepare("SELECT id FROM clients WHERE slug='greenwave'").get()
   await req(`/owner/messages/${mid}/delete`, { method: 'POST', j: own }); ok('delete message', !pdb().prepare('SELECT 1 FROM contact_messages WHERE id=?').get(mid)); }
 ok('client page 200', (await req(`/owner/clients/${cid}`, { j: own })).status === 200);
 ok('owner can preview a pending site', (await req('/greenwave/', { j: own })).status === 200);
+r = await req('/owner', { j: own }); ok('overview lists new sign-up with one-tap approve', r.text.includes('New sign-ups') && r.text.includes('GreenWave WiFi') && /action="\/owner\/clients\/\d+\/approve"><input type="hidden" name="plan" value="basic"><input type="hidden" name="days" value="30"><input type="hidden" name="back" value="\/owner">/.test(r.text));
 r = await req(`/owner/clients/${cid}/approve`, { method: 'POST', body: { plan: 'basic', days: '30' }, j: own }); ok('approve works', flash(r).includes('is live') && flash(r).includes('Emailing ama@example.com'));
 await sleep(400);
 { const m = mailTo('ama@example.com', 'Your WiFi site is live'); ok('client emailed when approved', !!m && m.body.htmlContent.includes('/greenwave/admin') && m.body.textContent.includes('Paid until')); }
@@ -300,11 +301,33 @@ ok('owner password reset works', (await req('/greenwave/admin/login', { method: 
 r = await req('/owner/plans', { method: 'POST', body: { basic_name: 'Starter', basic_price: '1000', basic_custom_colours: '1', standard_price: '3000', pro_price: '5000' }, j: own });
 ok('plans saved', flash(r).includes('Plans saved') && (await req('/signup')).text.includes('Starter'));
 r = await req('/owner/settings', { method: 'POST', body: { currency: 'USD', trial_days: '7', contact_local: '0880220132', contact_intl: '231880220132' }, j: own }); ok('settings saved', (await req('/signup')).text.includes('First 7 days free'));
+// ---- forgot password ----
+{ ok('client login has Forgot password', (await req('/greenwave/admin/login')).text.includes('href="/greenwave/admin/forgot"'));
+  ok('main site login has no Forgot link', !(await req('/admin/login')).text.includes('/admin/forgot'));
+  r = await req('/greenwave/admin/forgot', { method: 'POST', body: { phone: '0779999999' } });
+  ok('wrong phone: same answer, no request', r.text.includes('we got your request') && !pdb().prepare('SELECT 1 FROM pw_requests').get());
+  r = await req('/greenwave/admin/forgot', { method: 'POST', body: { phone: '+231 77 123 4567' } });
+  await req('/greenwave/admin/forgot', { method: 'POST', body: { phone: '0771234567' } });
+  ok('right phone: one request saved', pdb().prepare("SELECT COUNT(*) n FROM pw_requests WHERE status = 'new'").get().n === 1);
+  r = await req('/owner', { j: own }); ok('owner sees password help', r.text.includes('Password help') && r.text.includes('GreenWave WiFi'));
+  const rq = pdb().prepare("SELECT id FROM pw_requests WHERE status = 'new'").get().id;
+  r = await req(`/owner/resets/${rq}/reset`, { method: 'POST', j: own });
+  const temp = (r.text.match(/class="reset-pw"><code>([a-z0-9]{10})</) || [])[1];
+  ok('reset shows new password once + WhatsApp', !!temp && r.text.includes('wa.me/231771234567') && r.h.get('cache-control') === 'no-store');
+  ok('new password works, old does not', (await req('/greenwave/admin/login', { method: 'POST', body: { password: temp }, j: jar() })).status === 303 && (await req('/greenwave/admin/login', { method: 'POST', body: { password: 'greenpass1' }, j: jar() })).status === 401);
+  ok('reset twice refused', flash(await req(`/owner/resets/${rq}/reset`, { method: 'POST', j: own })).includes('already handled'));
+  await req('/greenwave/admin/forgot', { method: 'POST', body: { phone: '0771234567' } });
+  const rq2 = pdb().prepare("SELECT id FROM pw_requests WHERE status = 'new'").get().id;
+  r = await req(`/owner/resets/${rq2}/dismiss`, { method: 'POST', j: own }); ok('dismiss works', flash(r).includes('dismissed') && !(await req('/owner', { j: own })).text.includes('Password help'));
+  ok('forgot is rate limited', await (async () => { let last; for (let i = 0; i < 6; i++) last = await req('/greenwave/admin/forgot', { method: 'POST', body: { phone: '0770000000' } }); return last.status === 429; })());
+  await req(`/owner/clients/${cid}/password`, { method: 'POST', body: { password: 'greenpass1' }, j: own }); }
+ok('backup reminder shown before any backup', (await req('/owner', { j: own })).text.includes('No backup today'));
 // ---- backup & restore ----
 { ok('backup needs owner', (await req('/owner/backup/download')).status === 303);
   ok('backup page', (await req('/owner/backup', { j: own })).text.includes('Download backup'));
   const br = await fetch(B + '/owner/backup/download', { headers: { cookie: Object.entries(own.c).map(([k, v]) => k + '=' + v).join('; ') } });
   const bk = Buffer.from(await br.arrayBuffer());
+  ok('reminder gone after download', !(await req('/owner', { j: own })).text.includes('No backup today'));
   ok('backup downloads as gzip', br.status === 200 && bk[0] === 0x1f && bk[1] === 0x8b && /bluehub-backup-.*\.json\.gz/.test(br.headers.get('content-disposition')));
   const before = pdb().prepare('SELECT COUNT(*) n FROM clients').get().n;
   const gwVouchers = new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')).prepare('SELECT COUNT(*) n FROM vouchers').get().n;

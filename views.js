@@ -437,7 +437,25 @@ t.textContent=(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'
     <input id="password" type="password" name="password" placeholder="••••••••••••••" required autocomplete="current-password">
     <button class="auth-btn">Sign In</button>
   </form>
+  ${tenant.ctx().main ? '' : '<p class="auth-forgot"><a href="/admin/forgot">Forgot password?</a></p>'}
   <p class="auth-note">Staff access only. Resellers sign in at <a href="/agent">the agent page</a>.</p>
+</div>`, { bodyClass: 'auth' });
+  },
+
+  forgot({ sent, error }) {
+    return layout('Forgot password', `
+<div class="auth-card">
+  <h1>Forgot password</h1>
+  ${sent ? `<div class="forgot-sent"><p><b>Thanks, we got your request.</b></p><p>If the number matches your account, we'll contact you on that number with a new password, usually within a few hours.</p></div>
+    <p class="auth-note"><a href="/admin/login">← Back to sign in</a></p>`
+  : `<p class="auth-sub">For the site's admin. Enter the phone number you signed up with, and we'll send you a new password.</p>
+  ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
+  <form method="post" action="/admin/forgot">
+    <label for="phone">Phone number on the account</label>
+    <input id="phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="0881234567" required maxlength="16">
+    <button class="auth-btn">Ask for a new password</button>
+  </form>
+  <p class="auth-note">Cashiers: ask your admin to reset your password from the Team page.<br><a href="/admin/login">← Back to sign in</a></p>`}
 </div>`, { bodyClass: 'auth' });
   },
 

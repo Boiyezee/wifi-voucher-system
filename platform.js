@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   message TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new'
 );
+CREATE TABLE IF NOT EXISTS pw_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new'   -- new | done | dismissed
+);
 CREATE TABLE IF NOT EXISTS psettings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS email_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -345,6 +351,33 @@ function decideRenewal(id, approve, note) {
   return r;
 }
 
+// ---------- "Forgot password?" from a client's sign-in page ----------
+// The client gives the phone number on their account; if it matches, you see the request and reset it in one tap.
+function requestReset(slug, phone) {
+  const c = get(slug); if (!c || !['active', 'suspended'].includes(c.status)) return false;
+  const norm = x => String(x || '').replace(/\D/g, '').replace(/^231/, '0');
+  if (!phone || norm(phone) !== norm(c.phone)) return false;
+  if (pdb.prepare("SELECT 1 FROM pw_requests WHERE client_id = ? AND status = 'new'").get(c.id)) return true;   // one open request is enough
+  pdb.prepare('INSERT INTO pw_requests (client_id, at) VALUES (?, ?)').run(c.id, nowIso());
+  return true;
+}
+const resetRequests = () => pdb.prepare("SELECT r.*, c.business, c.slug, c.contact_name, c.phone FROM pw_requests r JOIN clients c ON c.id = r.client_id WHERE r.status = 'new' ORDER BY r.id").all();
+// Sets a new temporary password and returns it, so you can send it on WhatsApp
+function resolveReset(id, action) {
+  const r = pdb.prepare("SELECT * FROM pw_requests WHERE id = ? AND status = 'new'").get(Number(id)); if (!r) throw new Error('That request was already handled.');
+  let temp = null;
+  if (action === 'reset') {
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789'; temp = Array.from(crypto.randomBytes(10), b => abc[b % abc.length]).join('');
+    setPassword(r.client_id, temp);
+  }
+  pdb.prepare('UPDATE pw_requests SET status = ? WHERE id = ?').run(action === 'reset' ? 'done' : 'dismissed', r.id);
+  return { client: getById(r.client_id), temp };
+}
+// Backups: when you last downloaded one
+const noteBackup = () => setS('last_backup_at', nowIso());
+const backupDue = () => { if (String(process.env.DB_PATH || '').startsWith('/var/data') || process.env.BACKUP_REMINDER === 'off') return false;
+  const t = Date.parse(getS('last_backup_at') || 0); return !t || Date.now() - t > 24 * 3600e3; };
+
 // ---------- messages from the public contact page ----------
 const TOPICS = { start: 'Getting a voucher site', pricing: 'Plans & pricing', router: 'Router setup', support: 'Help with my site', other: 'Something else' };
 function addMessage({ name, business, phone, email, topic, message }) {
@@ -363,6 +396,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

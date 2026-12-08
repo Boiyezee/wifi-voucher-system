@@ -1520,3 +1520,17 @@ li.next .setup-tick{border-color:#ffcc00}
 .sms-checks li.bad span{background:#fee2e2;color:#991b1b}
 .sms-checks li.na span{background:var(--bg);color:var(--muted)}
 .sms-match form{margin:0}
+
+/* ---------- forgot password, sign-ups, backup reminder ---------- */
+.auth-forgot{text-align:center;margin:.9rem 0 0}.auth-forgot a{font-weight:600}
+.forgot-sent{background:#dcfce7;color:#14532d;border-radius:16px;padding:.9rem 1rem;margin:1rem 0}.forgot-sent p{margin:.2rem 0}
+.signups-panel,.resets-panel{margin-bottom:1.2rem;border:2px solid #ffcc00 !important}
+.signups-panel h2,.resets-panel h2{margin-top:0}
+.su-list{display:grid;gap:.6rem}
+.su-item{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;background:var(--bg);border-radius:16px;padding:.8rem 1rem}
+.su-item small{display:block;color:var(--muted)}
+.su-actions{display:flex;gap:.5rem;flex-wrap:wrap}.su-actions form{margin:0 !important}
+.reset-done h1{font-size:1.4rem}
+.reset-pw code{display:inline-block;font-size:1.6rem;letter-spacing:.08em;background:#fff8d6;border:2px dashed #ffcc00;border-radius:14px;padding:.5rem 1rem;user-select:all}
+.backup-nag{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;background:#fef3c7;color:#78350f;border-radius:18px;padding:.8rem 1rem;margin-bottom:1.2rem}
+.backup-nag .btn{white-space:nowrap}

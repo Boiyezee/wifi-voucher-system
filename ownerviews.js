@@ -26,7 +26,13 @@ function topbar(title, pending) {
 <nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}${l === 'Messages' && unread ? `<span class="nav-count" aria-label="${unread} new">${unread}</span>` : ''}${l === 'Billing' && toConfirm ? `<span class="nav-count" aria-label="${toConfirm} payments to confirm">${toConfirm}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
 <form class="logout" method="post" action="/owner/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`;
 }
-const page = (title, body, { flash, pending } = {}) => layout(title, body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
+const page = (title, body, { flash, pending } = {}) => layout(title, backupNag(title) + body, { admin: true, flash, topbar: topbar(title, pending), docTitle: 'Control Panel' });
+// On the free plan the data can be wiped, so nag once a day until a backup is downloaded
+function backupNag(title) {
+  if (title === 'Backup' || title === 'Sign in') return '';
+  try { if (!require('./platform').backupDue()) return ''; } catch { return ''; }
+  return `<div class="backup-nag" role="note"><span><b>No backup today.</b> On the free hosting plan your data can be wiped when the server restarts. Download a backup to keep it safe.</span><a class="btn primary" href="/owner/backup/download">Download backup</a></div>`;
+}
 
 function login({ error }) {
   return layout('Sign in', `
@@ -79,7 +85,47 @@ function clientRow(r, host) {
 }
 
 // rows: [{ client|null (null = your own site), name, url, currency, stats|null, pendingPayments }]
-function dashboard({ rows, income, settings, pending, expiringSoon, flash, host, renewals = [], due = [] }) {
+// New sign-ups, approved in one tap with their chosen plan
+function signupsPanel(list, settings, plans) {
+  if (!list.length) return '';
+  const trial = Number(settings.trial_days), days = trial || 30;
+  return `<section class="card signups-panel" id="signups">
+  <h2>New sign-ups <span class="nav-count">${list.length}</span></h2>
+  <p class="muted small">Approve puts their site live straight away on the plan they chose, ${trial ? `with ${trial} free days` : 'paid for 1 month'}. Open a sign-up to pick something different.</p>
+  <div class="su-list">${list.map(c => `<article class="su-item">
+    <div><b>${esc(c.business)}</b><small>${esc(c.contact_name)} · ${esc(c.phone)}${c.email ? ` · ${esc(c.email)}` : ''}</small><small>/${esc(c.slug)} · ${esc(planName(c.plan))} plan · signed up ${fmtDate(c.created_at)}</small></div>
+    <div class="su-actions">
+      <form method="post" action="/owner/clients/${c.id}/approve"><input type="hidden" name="plan" value="${esc(c.plan)}"><input type="hidden" name="days" value="${days}"><input type="hidden" name="back" value="/owner"><button class="btn approve">Approve</button></form>
+      <a class="btn" href="/owner/clients/${c.id}">Details</a></div>
+  </article>`).join('')}</div>
+</section>`;
+}
+function resetsPanel(list) {
+  if (!list.length) return '';
+  return `<section class="card resets-panel" id="resets">
+  <h2>Password help <span class="nav-count">${list.length}</span></h2>
+  <p class="muted small">These clients used "Forgot password?" with the phone number on their account. Reset gives you a new password to send them.</p>
+  <div class="su-list">${list.map(r => `<article class="su-item">
+    <div><b>${esc(r.business)}</b><small>${esc(r.contact_name)} · ${esc(r.phone)} · asked ${fmtDate(r.at)}</small></div>
+    <div class="su-actions">
+      <form method="post" action="/owner/resets/${r.id}/reset"><button class="btn approve">Reset password</button></form>
+      <form method="post" action="/owner/resets/${r.id}/dismiss"><button class="btn">Dismiss</button></form></div>
+  </article>`).join('')}</div>
+</section>`;
+}
+function resetDone({ c, temp, host, pending }) {
+  const msg = `Hello ${c.contact_name.split(' ')[0]}, this is ${V.BRAND}. Your new password for ${c.business} is: ${temp}\nSign in at ${host}/${c.slug}/admin and change it under Account.`;
+  return page('Overview', `
+<p><a href="/owner">← Overview</a></p>
+<section class="card reset-done">
+  <h1>New password for ${esc(c.business)}</h1>
+  <p>Their old password no longer works. Send them this one; it's only shown now.</p>
+  <p class="reset-pw"><code>${esc(temp)}</code></p>
+  <div class="row-btns">${c.phone ? `<a class="btn primary" href="${waLink(intlOf(c.phone), msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>` : ''}<a class="btn" href="/owner">Done</a></div>
+  <p class="small muted">They can change it themselves after signing in, under Account.</p>
+</section>`, { pending });
+}
+function dashboard({ rows, income, settings, pending, expiringSoon, flash, host, renewals = [], due = [], resets = [], signups = [] }) {
   const totals = {};
   for (const r of rows) if (r.stats) { const t = totals[r.currency] ||= { today: 0, all: 0, n: 0 }; t.today += r.stats.revenueToday; t.all += r.stats.revenue; t.n += r.stats.soldToday; }
   const active = rows.filter(r => r.client && r.client.effective === 'active').length;
@@ -93,6 +139,8 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host,
   <div class="tile"><span>Your income this month</span><b>${cashAll(income.month)}</b><small>${cashAll(income.total)} all time</small></div>
   <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
 </div>
+${signupsPanel(signups, settings)}
+${resetsPanel(resets)}
 ${renewalsPanel(renewals, settings, '/owner')}
 ${duePanel(due, settings, host)}
 <section class="clients-panel">
@@ -648,4 +696,4 @@ ${renewalsPanel(renewals, settings, '/owner/billing')}
 </table></div>`, { pending, flash });
 }
 
-module.exports = { rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { resetDone, rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

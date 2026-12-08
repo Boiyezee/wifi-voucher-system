@@ -924,7 +924,7 @@ route('GET', '/owner', (req, res) => {
   const soon = Date.now() + 7 * 86400e3;
   send(res, 200, OV.dashboard({ rows, income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(),
     expiringSoon: clients.filter(c => c.effective === 'active' && c.expires_at && Date.parse(c.expires_at) < soon).length, flash: ownerFlash(req, res), host: hostLabel(req),
-    renewals: platform.pendingRenewals(),
+    renewals: platform.pendingRenewals(), resets: platform.resetRequests(), signups: clients.filter(c => c.status === 'pending'),
     due: clients.filter(c => c.status === 'active' && c.expires_at && Date.parse(c.expires_at) < soon && Date.parse(c.expires_at) > Date.now() - 30 * 86400e3)
       .sort((a, b) => a.expires_at.localeCompare(b.expires_at)) }));
 }, O);
@@ -942,6 +942,7 @@ route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
   try {
     switch (params.action) {
       case 'approve': platform.approve(id, { plan: b.plan, days: b.days }); emails.onApproved(platform.getById(id), { origin: origin(req), brand: brand.get().name });
+        if (b.back === '/owner') return redirect(res, '/owner', flashCookie('ok', `${c.business} approved and live at /${c.slug}/. Their admin can sign in now.`));
         return back('ok', `${c.business} is live at /${c.slug}/.${c.email && platform.settings().email_client_approved === '1' ? ` Emailing ${c.email}.` : ''}`);
       case 'reject': platform.setStatus(id, 'rejected'); emails.onRejected(c, { origin: origin(req), brand: brand.get().name }); return back('ok', 'Sign-up rejected.');
       case 'suspend': platform.setStatus(id, 'suspended'); return back('ok', 'Site suspended. Their pages are offline.');
@@ -1005,9 +1006,27 @@ route('GET', '/admin/try', (req, res) => {
   if (!demo.isDemo(tenant.slug())) return send(res, 404, V.notFound ? V.notFound() : 'Not found');
   redirect(res, '/admin', { 'Set-Cookie': adminCookie('0') });
 }, { clientOnly: true });
+// Forgot password: a client asks, you reset it from the Control Panel and send the new one on WhatsApp
+route('GET', '/admin/forgot', (req, res) => send(res, 200, V.forgot({})), { clientOnly: true });
+route('POST', '/admin/forgot', async (req, res) => {
+  const b = await readBody(req), ip = clientIp(req);
+  if (limited('forgot:' + ip, 5)) return send(res, 429, V.forgot({ error: 'Too many tries. Wait 10 minutes and try again.' }));
+  failed('forgot:' + ip);
+  platform.requestReset(tenant.slug(), b.phone);   // same answer either way, so nobody can test numbers
+  send(res, 200, V.forgot({ sent: true }));
+}, { clientOnly: true });
+route('POST', '/owner/resets/:id/:action', (req, res, { params }) => {
+  try {
+    const r = platform.resolveReset(params.id, params.action === 'reset' ? 'reset' : 'dismiss');
+    if (!r.temp) return redirect(res, '/owner', flashCookie('ok', 'Request dismissed.'));
+    // shown once, on this page only
+    send(res, 200, OV.resetDone({ c: r.client, temp: r.temp, host: hostLabel(req), pending: platform.pendingCount() }), undefined, { 'Cache-Control': 'no-store' });
+  } catch (e) { redirect(res, '/owner', flashCookie('error', e.message)); }
+}, O);
 // Backup and restore of everything
 route('GET', '/owner/backup', (req, res) => send(res, 200, OV.backupPage({ flash: ownerFlash(req, res), pending: platform.pendingCount(), clients: platform.list().length })), O);
 route('GET', '/owner/backup/download', (req, res) => {
+  platform.noteBackup();
   const buf = backup.create(), stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
   send(res, 200, buf, 'application/gzip', { 'Content-Disposition': `attachment; filename="bluehub-backup-${stamp}.json.gz"`, 'Cache-Control': 'no-store' });
 }, O);
