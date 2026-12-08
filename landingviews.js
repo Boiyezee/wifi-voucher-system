@@ -140,7 +140,7 @@ ${lpNav('')}
 
 <section class="lp-sec lp-sec-tint" id="pricing">
   <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Pay in ${esc(cur)}${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? ' or US dollars' : ''}. Change plan whenever you need to.</p>
-  ${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? `<div class="lp-cur" role="group" aria-label="Show prices in"><button type="button" data-cur="LRD" aria-pressed="true">${esc(cur)}</button><button type="button" data-cur="USD" aria-pressed="false">USD</button></div>` : ''}</div>
+  ${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? `<div class="lp-cur" role="group" aria-label="Show prices in"><button type="button" data-cur="LRD" aria-pressed="true">${esc(cur)}</button><button type="button" data-cur="USD" aria-pressed="false">USD</button></div>${OV.rateNote(require('./platform').fx()) ? `<p class="lp-fx">${esc(OV.rateNote(require('./platform').fx()))}</p>` : ''}` : ''}</div>
   <div class="lp-plans">
     ${plans.map(p => `<article class="lp-plan${p.id === reco ? ' lp-plan-reco' : ''}">
       ${p.id === reco ? '<span class="lp-plan-flag">Recommended</span>' : ''}
@@ -229,10 +229,10 @@ ${OV.SLUG_SCRIPT}
   // prices count up when they appear
   function countUp(card){
     var p = card.querySelector('.lp-plan-price'); if (!p || !p.firstChild || p.firstChild.nodeType !== 3) return;
-    var txt = p.firstChild.nodeValue, m = txt.match(/([0-9,]+)([^0-9]*)$/); if (!m) return;
-    var pre = txt.slice(0, m.index), end = parseInt(m[1].replace(/,/g, ''), 10), t0 = null, run = (p._run || 0) + 1; p._run = run;
+    var txt = p.firstChild.nodeValue, m = txt.match(/([0-9][0-9,]*(?:[.][0-9]+)?)([^0-9]*)$/); if (!m) return;
+    var dec = (m[1].split('.')[1] || '').length, pre = txt.slice(0, m.index), end = Number(m[1].replace(/,/g, '')), t0 = null, run = (p._run || 0) + 1; p._run = run;
     function step(t){ if (p._run !== run) return; if (!t0) t0 = t; var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3);
-      p.firstChild.nodeValue = pre + Math.round(end * e).toLocaleString('en-US') + m[2]; if (k < 1) requestAnimationFrame(step); }
+      p.firstChild.nodeValue = pre + (k < 1 ? end * e : end).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + m[2]; if (k < 1) requestAnimationFrame(step); }
     requestAnimationFrame(step);
   }
   // menu bar gets a stronger shadow once you scroll

@@ -1000,7 +1000,17 @@ route('POST', '/owner/backup/restore', async (req, res) => {
 }, O);
 route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals: platform.pendingRenewals() })), O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
-  email: { status: mailer.status(), log: platform.emailLog(30) }, methods: platform.payMethods(), currencies: platform.currencies() })), O);
+  email: { status: mailer.status(), log: platform.emailLog(30) }, methods: platform.payMethods(), currencies: platform.currencies(), fx: platform.fx() })), O);
+// Exchange rate for USD prices
+route('POST', '/owner/fx', async (req, res) => {
+  platform.saveFx(await readBody(req));
+  if (platform.fx().mode === 'cbl' && !platform.fx().rate) await platform.refreshRate();
+  redirect(res, '/owner/plans#fx', flashCookie('ok', platform.fx().mode === 'cbl' ? 'Saved. USD prices follow the Central Bank of Liberia rate.' : 'Saved. USD prices are the ones you type in.'));
+}, O);
+route('POST', '/owner/fx/refresh', async (req, res) => {
+  const r = await platform.refreshRate();
+  redirect(res, '/owner/plans#fx', flashCookie(r.ok ? 'ok' : 'error', r.ok ? `Rate updated: L$${r.rate.buy} buying, L$${r.rate.sell} selling (CBL, ${r.rate.date}).` : `Couldn't get the rate from the CBL website (${r.error}). The last rate is still in use.`));
+}, O);
 route('POST', '/owner/paymethods', async (req, res) => {
   try { platform.savePayMethods(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans#pay', flashCookie('error', e.message)); }
   redirect(res, '/owner/plans#pay', flashCookie('ok', 'Ways to pay saved. Clients see them on their Account page.'));
@@ -1124,4 +1134,6 @@ if (process.env.RADIUS_PORT) {
   console.log(`RADIUS listening on UDP ${process.env.RADIUS_PORT} (accounting ${Number(process.env.RADIUS_PORT) + 1})`);
 }
 try { demo.ensureFresh(); } catch (e) { console.error('demo seed failed', e); }
+// Check the CBL rate shortly after starting, then every hour if the last check is more than 6 hours old
+if (!process.env.FX_OFF) { setTimeout(() => platform.refreshRate(), 8000).unref(); setInterval(() => { if (platform.rateIsStale()) platform.refreshRate(); }, 3600e3).unref(); }
 server.listen(PORT, () => console.log(`WiFi voucher system running on http://localhost:${PORT}  (admin: /admin, control panel: /owner)`));

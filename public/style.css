@@ -1467,3 +1467,15 @@ li.next .setup-tick{border-color:#ffcc00}
 .lp-cur button[aria-pressed="true"]{background:#020560;color:#fff}
 .lp-cur button:focus-visible{outline:3px solid #ffcc00;outline-offset:2px}
 .lp-plan-usd:empty{display:none}
+/* exchange rate */
+.fx-now{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem;margin-bottom:.8rem}
+.fx-now > div{background:var(--bg);border-radius:14px;padding:.7rem .9rem}
+.fx-now span{display:block;font-size:.8rem;color:var(--muted)}.fx-now b{font-size:1.2rem;color:#020560}
+.fx-now > div:nth-child(3){background:#fff8d6}
+.fx-now p{grid-column:1/-1;margin:0}
+.fx-card .check{flex-direction:row !important;align-items:center;gap:.5rem}
+.fx-card .check input{width:18px !important;flex:0 0 auto;margin:0}
+.fx-usd{color:#020560}
+.fx-note{margin:-.4rem 0 0}
+.lp-fx{margin:.7rem 0 0;font-size:.82rem;color:#6b6f8a}
+@media (max-width:560px){.fx-now{grid-template-columns:1fr 1fr}}

@@ -86,6 +86,8 @@ const DEFAULT_SETTINGS = {
   // where clients send their monthly payment
   momo_number: process.env.BILLING_MOMO_NUMBER || '0555589512',
   momo_name: process.env.BILLING_MOMO_NAME || 'Blue Hub',
+  // USD prices: 'cbl' = worked out from the Central Bank of Liberia rate, 'own' = typed in by you
+  fx_mode: 'cbl', fx_which: 'mid', fx_round: 'cent',
   // email notifications
   notify_emails: process.env.OWNER_EMAIL || '',
   email_owner_signup: '1',
@@ -173,18 +175,52 @@ function logEmail(kind, recipient, subject, r) {
 const emailLog = (limit = 50) => pdb.prepare(`SELECT * FROM email_log ORDER BY id DESC LIMIT ${Math.min(limit, 300)}`).all();
 
 function plans() {
+  let list = DEFAULT_PLANS;
   try { const p = JSON.parse(getS('plans') || 'null');
     // plans saved before a feature existed take that feature's default
-    if (Array.isArray(p) && p.length) return p.map(x => { const d = DEFAULT_PLANS.find(y => y.id === x.id) || DEFAULT_PLANS[2];
+    if (Array.isArray(p) && p.length) list = p.map(x => { const d = DEFAULT_PLANS.find(y => y.id === x.id) || DEFAULT_PLANS[2];
       return { ...x, price_usd: x.price_usd ?? d.price_usd, features: { ...d.features, ...x.features } }; }); } catch {}
-  return DEFAULT_PLANS;
+  // On the CBL rate, every USD price follows the main price; until the first rate arrives, the saved USD prices stand in
+  const f = fx(); if (f.mode === 'cbl' && f.rate) list = list.map(p => ({ ...p, price_usd_own: p.price_usd, price_usd: usdFrom(p.price, f) }));
+  return list;
+}
+
+// ---------- exchange rate (Central Bank of Liberia) ----------
+// One place that says which rate is in use: { mode, which, round, rate (L$ per US$1), cbl: {buy, sell, date}, checked_at, error }
+function fx() {
+  const s = settings(); let cbl = null; try { cbl = JSON.parse(s.fx_cbl || 'null'); } catch {}
+  const which = ['buy', 'sell', 'mid'].includes(s.fx_which) ? s.fx_which : 'mid';
+  const rate = cbl ? (which === 'mid' ? (cbl.buy + cbl.sell) / 2 : cbl[which]) : null;
+  return { mode: s.fx_mode === 'own' ? 'own' : 'cbl', which, round: ['cent', 'half', 'whole'].includes(s.fx_round) ? s.fx_round : 'cent',
+    rate: rate ? Math.round(rate * 10000) / 10000 : null, cbl, checked_at: s.fx_checked_at || null, error: s.fx_error || '' };
+}
+function usdFrom(lrd, f = fx()) {
+  if (!f.rate || !(Number(lrd) > 0)) return 0;
+  const x = Number(lrd) / f.rate;
+  return f.round === 'whole' ? Math.ceil(x - 1e-9) : f.round === 'half' ? Math.ceil(x * 2 - 1e-9) / 2 : Math.round(x * 100) / 100;
+}
+let fxBusy = null;
+// Ask the CBL website for today's rate. Keeps the last good rate if anything goes wrong.
+function refreshRate() {
+  if (fxBusy) return fxBusy;
+  fxBusy = require('./fx').fetchRate()
+    .then(r => { setS('fx_cbl', JSON.stringify(r)); setS('fx_error', ''); return { ok: true, rate: r }; })
+    .catch(e => { setS('fx_error', String(e.message || e).slice(0, 200)); return { ok: false, error: e.message }; })
+    .finally(() => { setS('fx_checked_at', nowIso()); fxBusy = null; });
+  return fxBusy;
+}
+const rateIsStale = () => { const t = Date.parse(fx().checked_at || 0); return !t || Date.now() - t > 6 * 3600e3; };
+function saveFx(b) {
+  setS('fx_mode', b.fx_mode === 'own' ? 'own' : 'cbl');
+  setS('fx_which', ['buy', 'sell', 'mid'].includes(b.fx_which) ? b.fx_which : 'mid');
+  setS('fx_round', ['cent', 'half', 'whole'].includes(b.fx_round) ? b.fx_round : 'cent');
 }
 function savePlans(body) {
   const out = plans().map(p => {
     const name = String(body[`${p.id}_name`] ?? p.name).trim().slice(0, 30) || p.name;
     const price = Number(body[`${p.id}_price`]);
     if (!(price >= 0 && price < 1e8)) throw new Error(`Check the price for ${name}.`);
-    let price_usd = p.price_usd;
+    let price_usd = p.price_usd_own ?? p.price_usd;   // on the CBL rate the typed USD price is kept for later
     if (body[`${p.id}_price_usd`] !== undefined) { price_usd = Number(body[`${p.id}_price_usd`]); if (!(price_usd >= 0 && price_usd < 1e7)) throw new Error(`Check the USD price for ${name}.`); }
     const features = {}; for (const f of Object.keys(tenant.FEATURES)) features[f] = body[`${p.id}_${f}`] === '1';
     return { id: p.id, name, price, price_usd, features };
@@ -327,6 +363,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

@@ -207,7 +207,34 @@ function payMethodsCard(methods, settings) {
   <script>document.querySelectorAll('.pm-switch input').forEach(function (c) { c.addEventListener('change', function () { c.closest('.pm-item').classList.toggle('on', c.checked); }); });</script>
 </section>`;
 }
-function plansPage({ plans, settings, flash, pending, email = { status: { ready: false, reason: '' }, log: [] }, methods = [] }) {
+// "CBL rate L$164.05 = US$1 (27 Nov 2026)"
+function rateNote(f) {
+  if (!f || f.mode !== 'cbl' || !f.rate) return '';
+  return `USD prices use the Central Bank of Liberia rate: L$${num(f.rate)} = US$1 (${day(f.cbl.date + 'T12:00:00Z')})`;
+}
+function fxCard(f, settings) {
+  const sel = (n, v, opts) => `<select name="${n}">${opts.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<section class="card fx-card" id="fx">
+  <h2>US dollar prices</h2>
+  ${f.cbl ? `<div class="fx-now"><div><span>CBL buying</span><b>L$${num(f.cbl.buy)}</b></div><div><span>CBL selling</span><b>L$${num(f.cbl.sell)}</b></div><div><span>Rate in use</span><b>L$${num(f.rate)}</b></div>
+    <p class="small muted">Central Bank of Liberia daily rate of ${day(f.cbl.date + 'T12:00:00Z')}, per US$1. Checked ${f.checked_at ? fmtDate(f.checked_at) : 'never'}; it updates by itself every few hours.</p></div>`
+    : `<p class="email-state off">No rate from the Central Bank of Liberia yet${f.checked_at ? ` (last try ${fmtDate(f.checked_at)})` : ''}. Until one arrives, the USD prices you typed are used.</p>`}
+  ${f.error && f.cbl ? `<p class="small soon">Last check failed: ${esc(f.error)}. Still using the rate above.</p>` : f.error ? `<p class="small soon">${esc(f.error)}</p>` : ''}
+  <form method="post" action="/owner/fx" class="stack">
+    <label class="check"><input type="radio" name="fx_mode" value="cbl"${f.mode === 'cbl' ? ' checked' : ''}> Work out USD prices from the CBL rate (recommended)</label>
+    <label class="check"><input type="radio" name="fx_mode" value="own"${f.mode === 'own' ? ' checked' : ''}> Set my own USD prices in the plans table</label>
+    <div class="brand-row">
+      <label>Which CBL rate${sel('fx_which', f.which, [['mid', 'Middle of buying and selling'], ['buy', 'Buying rate'], ['sell', 'Selling rate']])}</label>
+      <label>Round USD prices${sel('fx_round', f.round, [['cent', 'To the cent (e.g. 9.14)'], ['half', 'Up to the next 50 cents'], ['whole', 'Up to the next dollar']])}</label>
+    </div>
+    <div class="row-btns"><button class="btn primary">Save</button></div>
+  </form>
+  <form method="post" action="/owner/fx/refresh" class="row-btns"><button class="btn">Check the CBL rate now</button></form>
+  <p class="small muted">A client who has already sent a payment keeps the amount they were shown.</p>
+</section>`;
+}
+function plansPage({ plans, settings, flash, pending, email = { status: { ready: false, reason: '' }, log: [] }, methods = [], fx = { mode: 'own' } }) {
+  const autoUsd = fx.mode === 'cbl' && fx.rate;
   return page('Plans & settings', `
 <h1>Plans &amp; settings</h1>
 <form method="post" action="/owner/plans" class="card table-card owner-plans">
@@ -216,11 +243,14 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
   <table><thead><tr><th>Plan</th>${plans.map(p => `<th><input name="${p.id}_name" value="${esc(p.name)}" maxlength="30" aria-label="Plan name"></th>`).join('')}</tr></thead>
   <tbody>
     <tr><td>Price per month (${esc(settings.currency)})</td>${plans.map(p => `<td><input type="number" name="${p.id}_price" min="0" step="0.01" value="${esc(p.price)}" aria-label="${esc(p.name)} price" required></td>`).join('')}</tr>
-    ${settings.currency !== 'USD' ? `<tr><td>Price per month (USD)<small class="muted">0 = can't pay in USD</small></td>${plans.map(p => `<td><input type="number" name="${p.id}_price_usd" min="0" step="0.01" value="${esc(p.price_usd ?? 0)}" aria-label="${esc(p.name)} price in USD" required></td>`).join('')}</tr>` : ''}
+    ${settings.currency !== 'USD' ? (autoUsd
+      ? `<tr><td>Price per month (USD)<small class="muted">from the CBL rate</small></td>${plans.map(p => `<td><b class="fx-usd">${cash('USD', p.price_usd)}</b></td>`).join('')}</tr>`
+      : `<tr><td>Price per month (USD)<small class="muted">0 = can't pay in USD</small></td>${plans.map(p => `<td><input type="number" name="${p.id}_price_usd" min="0" step="0.01" value="${esc(p.price_usd ?? 0)}" aria-label="${esc(p.name)} price in USD" required></td>`).join('')}</tr>`) : ''}
     ${Object.entries(tenant.FEATURES).map(([f, label]) => `<tr><td>${esc(label)}</td>${plans.map(p => `<td><label class="owner-check"><input type="checkbox" name="${p.id}_${f}" value="1"${p.features[f] ? ' checked' : ''}><span class="sr">${esc(p.name)}: ${esc(label)}</span></label></td>`).join('')}</tr>`).join('')}
   </tbody></table>
   <button class="btn primary">Save plans</button>
 </form>
+${settings.currency !== 'USD' ? fxCard(fx, settings) : ''}
 ${payMethodsCard(methods, settings)}
 <section class="card">
   <h2>Settings</h2>
@@ -375,6 +405,7 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
       </div>
       ${curs.length > 1 ? `<fieldset class="rn-curs"><legend>Pay in</legend>${curs.map((cu, i) => `<label class="seg"><input type="radio" name="currency" value="${esc(cu)}"${i === 0 ? ' checked' : ''}><span>${cu === 'USD' ? 'US dollars (USD)' : cu === 'LRD' ? 'Liberian dollars (LRD)' : esc(cu)}</span></label>`).join('')}</fieldset>` : `<input type="hidden" name="currency" value="${esc(cur0)}">`}
       <p class="rn-sum">Total to pay: <b class="rn-total renew-total" id="rn-total">${cash(cur0, plan.price)}</b></p>
+      ${curs.includes('USD') && rateNote(P().fx()) ? `<p class="small muted fx-note">${esc(rateNote(P().fx()))}.</p>` : ''}
       <fieldset class="pm-opts"><legend>How are you paying?</legend>${pay.methods.map(methodBox).join('')}</fieldset>
       <p class="small muted">After you pay, enter the reference so we can find your payment.</p>
       <div class="brand-row">
@@ -595,4 +626,4 @@ ${renewalsPanel(renewals, settings, '/owner/billing')}
 </table></div>`, { pending });
 }
 
-module.exports = { cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

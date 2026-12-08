@@ -21,7 +21,8 @@ const pdb = () => new DatabaseSync(path.join(DIR, 'platform.db'));
 // Fake email provider: records what the app sends
 import http from 'node:http';
 const mails = [];
-const mock = http.createServer((q, s) => { let d = ''; q.on('data', c => d += c); q.on('end', () => { const body = JSON.parse(d || '{}'); mails.push({ key: q.headers['api-key'], body });
+let cblPage = '<table><tr><th>Date</th><th>Buying</th><th>Selling</th></tr><tr><td>Friday, November 27, 2026</td><td>L$162.9912/US$1.00</td><td>L$165.1176/US$1.00</td></tr><tr><td>Thursday, November 26, 2026</td><td>L$163.2046/US$1.00</td><td>L$165.3005/US$1.00</td></tr></table>';
+const mock = http.createServer((q, s) => { if (q.url.startsWith('/cbl')) { s.writeHead(cblPage ? 200 : 503, { 'content-type': 'text/html' }); return s.end(cblPage || 'down'); } let d = ''; q.on('data', c => d += c); q.on('end', () => { const body = JSON.parse(d || '{}'); mails.push({ key: q.headers['api-key'], body });
   const failing = (body.to || []).some(t => String(t.email || t).startsWith('fail@')); s.writeHead(failing ? 400 : 201, { 'content-type': 'application/json' }); s.end(JSON.stringify(failing ? { message: 'invalid recipient' } : { messageId: 'x' })); }); }).listen(5590);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mailTo = (addr, subj) => mails.find(m => m.body.to.some(t => t.email === addr) && m.body.subject.includes(subj));
@@ -251,6 +252,26 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   await req(`/owner/plans`, { method: 'POST', body: Object.fromEntries(['basic', 'standard', 'pro'].flatMap((id, i) => [[`${id}_name`, ['Basic', 'Standard', 'Pro'][i]], [`${id}_price`, String([1500, 3000, 5000][i])], [`${id}_price_usd`, String([8, 0, 27][i])]])), j: own });
   ok('USD price saved', pdb().prepare("SELECT value FROM psettings WHERE key = 'plans'").get().value.includes('"price_usd":0'));
   r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', currency: 'USD', method: 'mtn', txn: 'MP999999', payer_phone: '0881234567' }, j: ex }); ok('no USD price = USD refused', flash(r).includes('no USD price'));
+  // ---- USD prices from the Central Bank of Liberia rate ----
+  r = await req('/owner/plans', { j: own }); ok('rate card shown, no rate yet', r.text.includes('US dollar prices') && r.text.includes('No rate from the Central Bank of Liberia yet'));
+  r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('rate fetched from CBL', flash(r).includes('Rate updated: L$162.9912 buying, L$165.1176 selling'), flash(r));
+  const mid = (162.9912 + 165.1176) / 2, usdStd = Math.round(3000 / Math.round(mid * 1e4) * 1e4 * 100) / 100;
+  r = await req('/owner/plans', { j: own }); ok('plans show USD from CBL rate', r.text.includes(`USD ${usdStd}`) && r.text.includes('L$164.05') && !r.text.includes('name="standard_price_usd"'), String(usdStd));
+  r = await req('/business'); ok('landing shows CBL rate note + computed USD', r.text.includes('Central Bank of Liberia rate: L$164.05 = US$1') && r.text.includes(`data-USD="USD ${usdStd}"`));
+  r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', currency: 'USD', method: 'mtn', txn: 'MPFX0001', payer_phone: '0881234567' }, j: ex });
+  const rf = pdb().prepare("SELECT * FROM renewals WHERE txn = 'MPFX0001'").get(); ok('USD renewal uses CBL price (even with own USD price 0)', rf && rf.amount === usdStd, JSON.stringify(rf));
+  r = await req('/greenwave/admin/account', { j: ex }); ok('client sees the waiting USD amount', r.text.includes(`USD ${usdStd}`));
+  await req('/greenwave/admin/account/renew/cancel', { method: 'POST', j: ex });
+  r = await req('/greenwave/admin/account', { j: ex }); ok('renew form shows rate note', r.text.includes('fx-note') && r.text.includes('L$164.05 = US$1'));
+  await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'buy', fx_round: 'whole' }, j: own });
+  r = await req('/business'); ok('buying rate + round up to dollar', r.text.includes(`data-USD="USD ${Math.ceil(3000 / 162.9912)}"`) && r.text.includes(`data-USD="USD ${Math.ceil(1500 / 162.9912)}"`));
+  await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'sell', fx_round: 'half' }, j: own });
+  r = await req('/business'); ok('selling rate + round up to 50c', r.text.includes(`data-USD="USD ${Math.ceil(5000 / 165.1176 * 2) / 2}"`));
+  cblPage = ''; r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('CBL down: error shown, last rate kept', flash(r).includes("Couldn't get the rate") && (await req('/business')).text.includes('L$165.12 = US$1'));
+  cblPage = '<p>Page moved</p>'; r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('CBL page changed: rejected, last rate kept', flash(r).includes('Could not find the rate') && (await req('/owner/plans', { j: own })).text.includes('Last check failed'));
+  await req('/owner/fx', { method: 'POST', body: { fx_mode: 'own' }, j: own });
+  r = await req('/owner/plans', { j: own }); ok('own mode brings back typed USD prices', r.text.includes('name="standard_price_usd"') && r.text.includes('value="0"') && !(await req('/business')).text.includes('Central Bank of Liberia rate'));
+  await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'mid', fx_round: 'cent' }, j: own });
   ok('no banner when far from expiry', !(await req('/greenwave/admin', { j: ex })).text.includes('renew-banner'));
   await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10) }, j: own });
   r = await req('/greenwave/admin', { j: ex }); ok('banner 7 days before end', r.text.includes('renew-banner') && r.text.includes('days left') && r.text.includes('/greenwave/admin/account#renew'));
