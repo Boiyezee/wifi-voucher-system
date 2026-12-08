@@ -70,10 +70,13 @@ CREATE TABLE IF NOT EXISTS email_log (
 );
 `);
 
+// Columns added after launch: which currency and which way a client paid
+for (const sql of ["ALTER TABLE renewals ADD COLUMN currency TEXT", "ALTER TABLE renewals ADD COLUMN method TEXT", "ALTER TABLE client_payments ADD COLUMN currency TEXT"]) { try { pdb.exec(sql); } catch {} }
+
 const DEFAULT_PLANS = [
-  { id: 'basic', name: 'Basic', price: 1500, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
-  { id: 'standard', name: 'Standard', price: 3000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false, staff: true, agents: false } },
-  { id: 'pro', name: 'Pro', price: 5000, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true, staff: true, agents: true } },
+  { id: 'basic', name: 'Basic', price: 1500, price_usd: 8, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
+  { id: 'standard', name: 'Standard', price: 3000, price_usd: 16, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false, staff: true, agents: false } },
+  { id: 'pro', name: 'Pro', price: 5000, price_usd: 27, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true, staff: true, agents: true } },
 ];
 const DEFAULT_SETTINGS = {
   currency: 'LRD',
@@ -121,6 +124,47 @@ function saveEmailSettings(b) {
   setS('notify_emails', list.join(', '));
   for (const k of EMAIL_TOGGLES) setS(k, b[k] === '1' ? '1' : '0');
 }
+// ---------- ways clients can pay you ----------
+// Wallets have a number and a name; the others show your own instructions (bank details, who to send to, where to pay).
+const PAY_METHODS = [
+  { id: 'mtn', label: 'MTN MoMo', wallet: true, LRD: true, USD: true },
+  { id: 'orange', label: 'Orange Money', wallet: true, LRD: true, USD: true },
+  { id: 'bank', label: 'Bank transfer', LRD: false, USD: true, hint: 'Bank name, account name, account number (and SWIFT code for payments from abroad)' },
+  { id: 'abroad', label: 'Sent from abroad', LRD: false, USD: true, hint: 'e.g. Send with Remitly, Sendwave, WorldRemit or Taptap Send to our MTN MoMo 0555589512 (Blue Hub), or Western Union / MoneyGram to the name below' },
+  { id: 'cash', label: 'Cash in person', LRD: true, USD: true, hint: 'Where and when clients can pay you in cash' },
+];
+const USD = 'USD';
+// The currencies clients can pay in: your main billing currency, plus US dollars
+const currencies = () => { const c = settings().currency || 'LRD'; return c === USD ? [USD] : [c, USD]; };
+const priceIn = (p, cur) => cur === USD && (settings().currency || 'LRD') !== USD ? Number(p.price_usd) : Number(p.price);
+function payMethods() {
+  const s = settings(); let saved = {};
+  try { saved = Object.fromEntries((JSON.parse(s.pay_methods || '[]')).map(m => [m.id, m])); } catch {}
+  return PAY_METHODS.map(d => {
+    const m = saved[d.id];
+    if (!m) return { ...d, on: d.id === 'mtn' && !!s.momo_number, number: d.id === 'mtn' ? s.momo_number || '' : '', name: d.id === 'mtn' ? s.momo_name || '' : '', details: '' };
+    return { ...d, on: !!m.on, LRD: !!m.LRD, USD: !!m.USD, number: m.number || '', name: m.name || '', details: m.details || '' };
+  });
+}
+function savePayMethods(b) {
+  const out = PAY_METHODS.map(d => {
+    const m = { id: d.id, on: b[`${d.id}_on`] === '1', LRD: b[`${d.id}_LRD`] === '1', USD: b[`${d.id}_USD`] === '1',
+      number: String(b[`${d.id}_number`] || '').replace(/[^\d+]/g, '').slice(0, 15), name: String(b[`${d.id}_name`] || '').trim().slice(0, 40),
+      details: String(b[`${d.id}_details`] || '').trim().slice(0, 600) };
+    if (!m.on) return m;
+    if (!m.LRD && !m.USD) throw new Error(`Tick at least one currency for ${d.label}, or switch it off.`);
+    if (d.wallet && !/^0\d{8,9}$/.test(m.number)) throw new Error(`Enter the ${d.label} number, like 0555589512.`);
+    if (!d.wallet && m.details.length < 5) throw new Error(`Write the details clients need for ${d.label}.`);
+    return m;
+  });
+  if (!out.some(m => m.on)) throw new Error('Keep at least one way to pay switched on.');
+  setS('pay_methods', JSON.stringify(out));
+  const mtn = out.find(m => m.id === 'mtn'); if (mtn.on) { setS('momo_number', mtn.number); setS('momo_name', mtn.name); }   // used in reminders
+}
+// What a client sees for a currency: the methods that are on and take it
+const methodsFor = cur => payMethods().filter(m => m.on && m[cur === USD ? 'USD' : 'LRD']);
+const methodLabel = id => (PAY_METHODS.find(m => m.id === id) || { label: 'MoMo' }).label;
+
 const notifyList = () => String(settings().notify_emails || '').split(/[\s,;]+/).filter(Boolean);
 function logEmail(kind, recipient, subject, r) {
   pdb.prepare('INSERT INTO email_log (at, kind, recipient, subject, ok, error) VALUES (?, ?, ?, ?, ?, ?)').run(nowIso(), kind, String(recipient).slice(0, 300), String(subject).slice(0, 200), r.ok ? 1 : 0, r.ok ? null : String(r.error || '').slice(0, 300));
@@ -132,7 +176,7 @@ function plans() {
   try { const p = JSON.parse(getS('plans') || 'null');
     // plans saved before a feature existed take that feature's default
     if (Array.isArray(p) && p.length) return p.map(x => { const d = DEFAULT_PLANS.find(y => y.id === x.id) || DEFAULT_PLANS[2];
-      return { ...x, features: { ...d.features, ...x.features } }; }); } catch {}
+      return { ...x, price_usd: x.price_usd ?? d.price_usd, features: { ...d.features, ...x.features } }; }); } catch {}
   return DEFAULT_PLANS;
 }
 function savePlans(body) {
@@ -140,8 +184,10 @@ function savePlans(body) {
     const name = String(body[`${p.id}_name`] ?? p.name).trim().slice(0, 30) || p.name;
     const price = Number(body[`${p.id}_price`]);
     if (!(price >= 0 && price < 1e8)) throw new Error(`Check the price for ${name}.`);
+    let price_usd = p.price_usd;
+    if (body[`${p.id}_price_usd`] !== undefined) { price_usd = Number(body[`${p.id}_price_usd`]); if (!(price_usd >= 0 && price_usd < 1e7)) throw new Error(`Check the USD price for ${name}.`); }
     const features = {}; for (const f of Object.keys(tenant.FEATURES)) features[f] = body[`${p.id}_${f}`] === '1';
-    return { id: p.id, name, price, features };
+    return { id: p.id, name, price, price_usd, features };
   });
   setS('plans', JSON.stringify(out));
 }
@@ -190,24 +236,29 @@ function setStatus(id, status) {
   if (!['active', 'suspended', 'rejected'].includes(status)) throw new Error('Bad status');
   pdb.prepare('UPDATE clients SET status = ? WHERE id = ?').run(status, id);
 }
-function recordPayment(id, { amount, days, note }) {
+function recordPayment(id, { amount, days, note, currency }) {
   const c = getById(id); if (!c) throw new Error('Client not found.');
   amount = Number(amount); days = parseInt(days, 10);
   if (!(amount >= 0 && amount < 1e8)) throw new Error('Check the amount.');
   if (!(days >= 1 && days <= 3660)) throw new Error('Choose how long this payment covers.');
   pdb.exec('BEGIN');
   try {
-    pdb.prepare('INSERT INTO client_payments (client_id, amount, days, note, created_at) VALUES (?, ?, ?, ?, ?)').run(id, amount, days, String(note || '').slice(0, 200) || null, nowIso());
+    const cur = currencies().includes(currency) ? currency : settings().currency;
+    pdb.prepare('INSERT INTO client_payments (client_id, amount, days, note, created_at, currency) VALUES (?, ?, ?, ?, ?, ?)').run(id, amount, days, String(note || '').slice(0, 200) || null, nowIso(), cur);
     pdb.prepare('UPDATE clients SET expires_at = ? WHERE id = ?').run(addDays(c.expires_at, days), id);   // an expired site comes back on
     pdb.exec('COMMIT');
   } catch (e) { pdb.exec('ROLLBACK'); throw e; }
 }
 const payments = id => pdb.prepare('SELECT * FROM client_payments WHERE client_id = ? ORDER BY id DESC').all(id);
 const allPayments = () => pdb.prepare('SELECT p.*, c.business, c.slug FROM client_payments p JOIN clients c ON c.id = p.client_id ORDER BY p.id DESC LIMIT 200').all();
+// Income per currency: { total: { LRD: 4500, USD: 16 }, month: {...} }. Payments saved before currencies existed count as the main currency.
 const income = () => {
-  const month = nowIso().slice(0, 7);
-  const r = pdb.prepare('SELECT COALESCE(SUM(amount),0) AS total, COALESCE(SUM(CASE WHEN substr(created_at,1,7) = ? THEN amount END),0) AS month FROM client_payments').get(month);
-  return { total: r.total, month: r.month };
+  const month = nowIso().slice(0, 7), main = settings().currency;
+  const out = { total: {}, month: {} };
+  for (const c of currencies()) { out.total[c] = 0; out.month[c] = 0; }
+  for (const r of pdb.prepare('SELECT COALESCE(currency, ?) AS cur, SUM(amount) AS total, SUM(CASE WHEN substr(created_at,1,7) = ? THEN amount ELSE 0 END) AS month FROM client_payments GROUP BY 1').all(main, month)) {
+    out.total[r.cur] = (out.total[r.cur] || 0) + r.total; out.month[r.cur] = (out.month[r.cur] || 0) + r.month; }
+  return out;
 };
 function setPlan(id, plan) { pdb.prepare('UPDATE clients SET plan = ? WHERE id = ?').run(planById(plan).id, id); }
 function setExpiry(id, dateStr) {
@@ -223,18 +274,23 @@ function remove(id) { pdb.prepare('DELETE FROM client_payments WHERE client_id =
 
 // ---------- clients renewing by mobile money ----------
 const RENEW_PERIODS = [[1, 30], [3, 90], [6, 180], [12, 365]];
-function requestRenewal(clientId, { plan, months, txn, payer_phone }) {
+function requestRenewal(clientId, { plan, months, txn, payer_phone, currency, method }) {
   const c = getById(clientId); if (!c) throw new Error('Client not found.');
   if (pendingRenewal(clientId)) throw new Error('You already have a payment waiting for confirmation.');
   const p = plans().find(x => x.id === plan) || planById(c.plan);
   const period = RENEW_PERIODS.find(([m]) => m === parseInt(months, 10)); if (!period) throw new Error('Choose how many months to pay for.');
+  const cur = currencies().includes(currency) ? currency : currencies()[0];
+  const way = methodsFor(cur).find(m => m.id === (method || 'mtn'));
+  if (!way) throw new Error(`Choose how you're paying in ${cur}.`);
   txn = String(txn || '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!/^[A-Z0-9.\-]{4,40}$/.test(txn)) throw new Error('Enter the transaction ID from your MoMo message.');
+  if (!/^[A-Z0-9.\-\/#]{3,40}$/.test(txn)) throw new Error(way.wallet ? `Enter the transaction ID from your ${way.label} message.` : 'Enter the reference or receipt number of your payment.');
   if (pdb.prepare("SELECT 1 FROM renewals WHERE txn = ? AND status != 'rejected'").get(txn)) throw new Error('That transaction ID has already been used.');
-  if (!payer_phone) throw new Error('Enter the mobile number you paid from, e.g. 0881234567.');
-  const amount = Number(p.price) * period[0];
-  const r = pdb.prepare('INSERT INTO renewals (client_id, plan, months, days, amount, txn, payer_phone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(clientId, p.id, period[0], period[1], amount, txn, payer_phone, nowIso());
+  payer_phone = String(payer_phone || '').trim().slice(0, 40);
+  if (!payer_phone) throw new Error(way.wallet ? 'Enter the mobile number you paid from, e.g. 0881234567.' : 'Enter the name or number the payment came from.');
+  const amount = priceIn(p, cur) * period[0];
+  if (!(amount > 0)) throw new Error(`This plan has no ${cur} price yet. Please pay another way or contact us.`);
+  const r = pdb.prepare('INSERT INTO renewals (client_id, plan, months, days, amount, txn, payer_phone, created_at, currency, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(clientId, p.id, period[0], period[1], amount, txn, payer_phone, nowIso(), cur, way.id);
   return Number(r.lastInsertRowid);
 }
 const pendingRenewal = clientId => pdb.prepare("SELECT * FROM renewals WHERE client_id = ? AND status = 'pending' ORDER BY id DESC").get(clientId) || null;
@@ -247,7 +303,7 @@ function decideRenewal(id, approve, note) {
   if (approve) {
     const c = getById(r.client_id); if (!c) throw new Error('Client not found.');
     if (r.plan !== c.plan && planById(r.plan).id === r.plan) setPlan(c.id, r.plan);
-    recordPayment(c.id, { amount: r.amount, days: r.days, note: `MoMo ${r.txn} from ${r.payer_phone}` });
+    recordPayment(c.id, { amount: r.amount, days: r.days, currency: r.currency || settings().currency, note: `${methodLabel(r.method || 'mtn')} ${r.txn} from ${r.payer_phone}` });
   }
   pdb.prepare('UPDATE renewals SET status = ?, note = ?, decided_at = ? WHERE id = ?').run(approve ? 'approved' : 'rejected', String(note || '').trim().slice(0, 200) || null, nowIso(), r.id);
   return r;
@@ -271,6 +327,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

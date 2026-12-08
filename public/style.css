@@ -1423,3 +1423,41 @@ li.next .setup-tick{border-color:#ffcc00}
 .usual-card{border:2px solid #ffcc00 !important}
 .usual-card p{margin:.3rem 0 .9rem}
 @media print{.sold-page .no-print{display:none !important}}
+
+/* ---------- paying in LRD or USD, several ways ---------- */
+.amt-cur{display:flex;gap:.5rem}.amt-cur select{width:auto;flex:0 0 auto}.amt-cur input{flex:1;min-width:0}
+.su-usd{display:block;font-size:.75rem !important;opacity:.8}
+.lp-plan-usd{margin:-.4rem 0 .9rem;font-size:.9rem;color:var(--muted,#64748b);font-weight:600}
+.pay-methods .stack{gap:.7rem}
+.pm-item{border:1px solid var(--line);border-radius:18px;padding:.8rem 1rem;margin:0;background:var(--bg)}
+.pm-item.on{background:#fff;border-color:#ffcc00;box-shadow:0 0 0 1px #ffcc00}
+.pm-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.pm-switch{display:flex;align-items:center;gap:.5rem;cursor:pointer;margin:0}
+.pm-switch input,.pm-curs input{width:18px;height:18px;accent-color:#020560}
+.pm-curs{display:flex;gap:1rem}.pm-curs .check{margin:0;display:flex;align-items:center;gap:.35rem}
+.pm-body{margin-top:.7rem}
+.pm-item:not(.on) .pm-body{display:none}
+.pm-tag{display:inline-block;background:#eef0ff;color:#020560;border-radius:99px;padding:.1rem .6rem;font-size:.78rem;font-weight:600}
+/* client renew form */
+.rn-curs,.pm-opts{border:0;padding:0;margin:0;min-width:0}
+.rn-curs legend,.pm-opts legend{font-weight:600;margin-bottom:.45rem;padding:0}
+.rn-curs{display:flex;gap:.5rem;flex-wrap:wrap}
+.seg{margin:0;cursor:pointer}.seg input,.pm-opt input{position:absolute;opacity:0;width:1px !important;height:1px;margin:0;pointer-events:none}
+.seg span{display:inline-block;padding:.55rem 1rem;border-radius:99px;border:2px solid var(--line);font-weight:600}
+.seg input:checked + span{background:#020560;color:#fff;border-color:#020560}
+.seg input:focus-visible + span{outline:3px solid #ffcc00;outline-offset:2px}
+.rn-sum{margin:0;font-size:1.05rem}
+.pm-opts{display:grid;gap:.6rem}
+.pm-opt{margin:0;cursor:pointer;display:block}.pm-opt[hidden]{display:none}
+
+.pm-opt-box{display:block;border:2px solid var(--line);border-radius:16px;padding:.75rem 1rem;background:#fff}
+.pm-opt-box > b{margin-right:.4rem}.pm-opt-box > small{color:var(--muted)}
+.pm-how{display:none;margin-top:.5rem;font-size:.92rem}
+.pm-details{display:block;white-space:pre-line;margin-top:.35rem;background:var(--bg);border-radius:10px;padding:.55rem .7rem}
+.pm-opt input:checked + .pm-opt-box{border-color:#020560;box-shadow:0 0 0 1px #020560}
+.pm-opt input:checked + .pm-opt-box .pm-how{display:block}
+.pm-opt input:focus-visible + .pm-opt-box{outline:3px solid #ffcc00;outline-offset:2px}
+.pm-switch{flex-direction:row !important}
+.pm-switch input,.pm-curs input{width:18px !important;flex:0 0 auto;margin:0}
+.pm-curs .check{flex-direction:row !important}
+.lp-plan-reco .lp-plan-usd{color:rgba(255,255,255,.78)}

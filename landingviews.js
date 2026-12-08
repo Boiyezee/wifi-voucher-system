@@ -43,6 +43,8 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
   const cur = settings.currency;
   const startLabel = trial ? `Start with ${trial} days free` : 'Create your site';
   const DEMO_ADMIN = '/demo/admin/try', DEMO_SITE = '/demo/';
+  const payWays = () => { const l = require('./platform').payMethods().filter(m => m.on).map(m => m.id === 'abroad' ? 'money sent from abroad' : m.label.replace(/^Bank transfer$/, 'bank transfer').replace(/^Cash in person$/, 'cash'));
+    return l.length > 1 ? l.slice(0, -1).join(', ') + ' or ' + l[l.length - 1] : l[0] || 'mobile money'; };
   const fromPrice = Math.min(...plans.map(p => Number(p.price) || 0));
   const reco = (plans[1] || plans[0]).id;
   const wa = settings.contact_intl ? `https://wa.me/${esc(settings.contact_intl)}?text=${encodeURIComponent('Hello, I would like to know more about getting a WiFi voucher site.')}` : '';
@@ -65,7 +67,7 @@ function landing({ plans, settings, host, values = {}, error, signinError, signi
     ['Which routers does it work with?', `There is built-in support for ${ROUTERS.slice(0, -1).join(', ')}, and any router that can use RADIUS. You add your router in your admin area by typing in its details.`],
     ['How do my customers pay?', `They can buy a printed voucher from you, a cashier or a reseller with cash. On plans with mobile money, they can also pay by MoMo from your site.`],
     ['Can I try it before I pay?', `Yes. <a href="/demo/admin/try">Open the demo</a> to look around a sample business: the admin area, sales, vouchers and the page customers see. No sign-up needed.`],
-    ['How do I pay for my site?', `You pay monthly${trial ? `, after your first ${trial} free days` : ''} by mobile money. We contact you after approval, and you can renew from your admin area. There is no contract.`],
+    ['How do I pay for my site?', `You pay monthly${trial ? `, after your first ${trial} free days` : ''}, in ${esc(cur)}${cur !== 'USD' ? ' or US dollars' : ''}, by ${esc(payWays())}. We contact you after approval, and you can renew from your admin area. There is no contract.`],
     ['Can I change my plan later?', `Yes. Contact us${settings.contact_local ? ` on ${esc(settings.contact_local)}` : ''} and we move you to another plan. Your vouchers, sales and settings stay as they are.`],
     ['What address will my customers use?', `Your site gets its own address, ${esc(host)}/your-name. You choose the name when you sign up.`],
   ];
@@ -137,12 +139,13 @@ ${lpNav('')}
 </section>
 
 <section class="lp-sec lp-sec-tint" id="pricing">
-  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Prices in ${esc(cur)}. Change plan whenever you need to.</p></div>
+  <div class="lp-sec-head"><p class="lp-kicker">Pricing</p><h2>Simple monthly plans</h2><p>${trial ? `Every plan starts with ${trial} days free. ` : `<a href="${DEMO_ADMIN}">Try the demo</a> first. `}Pay in ${esc(cur)}${cur !== 'USD' && plans.some(p => Number(p.price_usd) > 0) ? ' or US dollars' : ''}. Change plan whenever you need to.</p></div>
   <div class="lp-plans">
     ${plans.map(p => `<article class="lp-plan${p.id === reco ? ' lp-plan-reco' : ''}">
       ${p.id === reco ? '<span class="lp-plan-flag">Recommended</span>' : ''}
       <h3>${esc(p.name)}</h3>
       <p class="lp-plan-price">${OV.cash(cur, p.price)}<small>/month</small></p>
+      ${cur !== 'USD' && Number(p.price_usd) > 0 ? `<p class="lp-plan-usd">or ${OV.cash('USD', p.price_usd)} a month</p>` : ''}
       <a class="lp-btn${p.id === reco ? '' : ' lp-btn-line'}" href="#start" data-plan="${esc(p.id)}">Choose ${esc(p.name)}</a>
       ${OV.featureList(p)}
     </article>`).join('')}
@@ -160,7 +163,7 @@ ${lpNav('')}
     <p class="lp-kicker">Get started</p>
     <h2>Create your WiFi voucher site today</h2>
     <p>${trial ? `Your first ${trial} days are free. ` : ''}Fill in the form and we will contact you when your site is approved. Want to look around first? <a class="lp-inline" href="${DEMO_ADMIN}">Open the demo</a>.</p>
-    <ul class="lp-assure lp-assure-col"><li>${svg('check', 16)}Your own address: ${esc(host)}/your-name</li><li>${svg('check', 16)}Help connecting your router</li><li>${svg('check', 16)}Pay monthly by mobile money</li></ul>
+    <ul class="lp-assure lp-assure-col"><li>${svg('check', 16)}Your own address: ${esc(host)}/your-name</li><li>${svg('check', 16)}Help connecting your router</li><li>${svg('check', 16)}Pay monthly in LRD or USD</li></ul>
     ${wa ? `<a class="lp-btn lp-btn-ghost lp-wa" href="${wa}" target="_blank" rel="noopener">Questions? Message us on WhatsApp</a>` : ''}
     <form class="lp-signin" id="signin" method="get" action="/business/signin">
       <label for="lp-site">Already have a site? Sign in</label>

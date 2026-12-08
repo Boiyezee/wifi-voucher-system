@@ -818,14 +818,16 @@ const TONLY = { admin: true, clientOnly: true };
 const record = () => platform.get(tenant.slug());
 route('GET', '/admin/account', (req, res) => { const c = record();
   send(res, 200, OV.account({ c: { ...c, effective: platform.effectiveStatus(c) }, plan: platform.planById(c.plan), plans: platform.plans(), settings: platform.settings(),
-    pending: platform.pendingRenewal(c.id), history: platform.renewalsFor(c.id), periods: platform.RENEW_PERIODS, flash: takeFlash(req, res) })); }, TONLY);
+    pending: platform.pendingRenewal(c.id), history: platform.renewalsFor(c.id), periods: platform.RENEW_PERIODS, flash: takeFlash(req, res),
+    pay: { currencies: platform.currencies(), methods: platform.payMethods().filter(m => m.on) } })); }, TONLY);
 route('POST', '/admin/account/renew', async (req, res) => {
   const c = record(), b = await readBody(req);
   if (limited('renew:' + c.id, 8)) return redirect(res, '/admin/account#renew', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
-  const phone = normPhone(b.payer_phone);
+  const wallet = (platform.PAY_METHODS.find(m => m.id === (b.method || 'mtn')) || {}).wallet;
+  const phone = wallet ? normPhone(b.payer_phone) : String(b.payer_phone || '').trim();
   try { platform.requestRenewal(c.id, { ...b, payer_phone: phone }); } catch (e) { failed('renew:' + c.id); return redirect(res, '/admin/account#renew', flashCookie('error', e.message)); }
   const r = platform.pendingRenewal(c.id);
-  act(req, 'Sent renewal payment', `${r.months} month(s), ${r.amount}, MoMo ${r.txn}`);
+  act(req, 'Sent renewal payment', `${r.months} month(s), ${r.currency} ${r.amount}, ${platform.methodLabel(r.method)} ${r.txn}`);
   redirect(res, '/admin/account#renew', flashCookie('ok', 'Payment details sent. Your site will be renewed as soon as we confirm the payment.'));
 }, TONLY);
 route('POST', '/admin/account/renew/cancel', (req, res) => {
@@ -924,7 +926,7 @@ route('POST', '/owner/clients/:id/:action', async (req, res, { params }) => {
       case 'reject': platform.setStatus(id, 'rejected'); emails.onRejected(c, { origin: origin(req), brand: brand.get().name }); return back('ok', 'Sign-up rejected.');
       case 'suspend': platform.setStatus(id, 'suspended'); return back('ok', 'Site suspended. Their pages are offline.');
       case 'activate': platform.setStatus(id, 'active'); return back('ok', 'Site reactivated.');
-      case 'payment': platform.recordPayment(id, { amount: b.amount, days: b.days, note: b.note }); return back('ok', 'Payment saved. Paid-until date extended.');
+      case 'payment': platform.recordPayment(id, { amount: b.amount, days: b.days, note: b.note, currency: b.currency }); return back('ok', 'Payment saved. Paid-until date extended.');
       case 'expiry': platform.setExpiry(id, b.date); return back('ok', 'Paid-until date changed.');
       case 'plan': platform.setPlan(id, b.plan); return back('ok', 'Plan changed. It applies straight away.');
       case 'notes': platform.setNotes(id, b.notes); return back('ok', 'Notes saved.');
@@ -998,7 +1000,11 @@ route('POST', '/owner/backup/restore', async (req, res) => {
 }, O);
 route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals: platform.pendingRenewals() })), O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
-  email: { status: mailer.status(), log: platform.emailLog(30) } })), O);
+  email: { status: mailer.status(), log: platform.emailLog(30) }, methods: platform.payMethods(), currencies: platform.currencies() })), O);
+route('POST', '/owner/paymethods', async (req, res) => {
+  try { platform.savePayMethods(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans#pay', flashCookie('error', e.message)); }
+  redirect(res, '/owner/plans#pay', flashCookie('ok', 'Ways to pay saved. Clients see them on their Account page.'));
+}, O);
 route('POST', '/owner/emails', async (req, res) => {
   try { platform.saveEmailSettings(await readBody(req)); } catch (e) { return redirect(res, '/owner/plans#emails', flashCookie('error', e.message)); }
   redirect(res, '/owner/plans#emails', flashCookie('ok', 'Email settings saved.'));

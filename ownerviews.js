@@ -5,6 +5,11 @@ const tenant = require('./tenant');
 
 const num = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const cash = (cur, n) => `${esc(cur)} ${num(n)}`;
+// "LRD 4,500 · USD 16": every currency with money in it (or the first one if none)
+const cashAll = map => { const e = Object.entries(map || {}); const some = e.filter(([, v]) => v); return (some.length ? some : e.slice(0, 1)).map(([c, v]) => cash(c, v)).join(' · ') || '—'; };
+const P = () => require('./platform');
+// "LRD 1,500 or USD 8"
+const priceBoth = (settings, p) => cash(settings.currency, p.price) + (settings.currency !== 'USD' && Number(p.price_usd) > 0 ? ` or ${cash('USD', p.price_usd)}` : '');
 const STATUS = { active: ['active', 'Active'], pending: ['unused', 'Pending'], expired: ['expired', 'Expired'],
   suspended: ['revoked', 'Suspended'], rejected: ['revoked', 'Rejected'] };
 const statusBadge = s => { const [cls, label] = STATUS[s] || ['unused', s]; return `<span class="badge ${cls}">${label}</span>`; };
@@ -85,7 +90,7 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host,
   <div class="tile"><span>Active client sites</span><b>${active}</b><small>${rows.length - 1} client${rows.length === 2 ? '' : 's'} in total</small></div>
   <div class="tile${pending ? ' tile-alert' : ''}"><span>Awaiting approval</span><b>${pending}</b></div>
   <div class="tile${expiringSoon ? ' tile-warn' : ''}"><span>Expiring in 7 days</span><b>${expiringSoon}</b></div>
-  <div class="tile"><span>Your income this month</span><b>${cash(settings.currency, income.month)}</b><small>${cash(settings.currency, income.total)} all time</small></div>
+  <div class="tile"><span>Your income this month</span><b>${cashAll(income.month)}</b><small>${cashAll(income.total)} all time</small></div>
   <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
 </div>
 ${renewalsPanel(renewals, settings, '/owner')}
@@ -142,7 +147,7 @@ ${stats ? `<div class="tiles">
     : `<p>Paid until <b>${day(c.expires_at)}</b>${eff === 'expired' ? ' <span class="soon">(expired)</span>' : c.expires_at ? ` <span class="muted">(${daysLeft(c.expires_at)} days left)</span>` : ''}</p>
       <form method="post" action="/owner/clients/${c.id}/payment" class="stack">
         <h3>Record a payment</h3>
-        <div class="brand-row"><label>Amount (${esc(settings.currency)})<input type="number" name="amount" min="0" step="0.01" value="${esc(String((plans.find(p => p.id === c.plan) || {}).price ?? ''))}" required></label>
+        <div class="brand-row"><label>Amount<span class="amt-cur"><select name="currency" aria-label="Currency">${P().currencies().map(cu => `<option>${esc(cu)}</option>`).join('')}</select><input type="number" name="amount" min="0" step="0.01" value="${esc(String((plans.find(p => p.id === c.plan) || {}).price ?? ''))}" required></span></label>
         <label>Covers<select name="days">${periodOpts(false)}</select></label></div>
         <label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. MoMo txn 12345"></label>
         <button class="btn primary">Save payment &amp; extend</button>
@@ -173,7 +178,7 @@ ${stats ? `<div class="tiles">
 <div class="grid2">
   <section class="card table-card"><h2>Payments from this client</h2><table>
     <thead><tr><th>Date</th><th>Amount</th><th>Covers</th><th>Note</th></tr></thead>
-    <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td>${cash(settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No payments recorded yet.</td></tr>'}</tbody>
+    <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td>${cash(p.currency || settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No payments recorded yet.</td></tr>'}</tbody>
   </table></section>
   <section class="card danger-zone"><h2>Delete client</h2>
     <p class="small muted">Deletes the site and all its vouchers, sales and settings for good. Type <b>${esc(c.slug)}</b> to confirm.</p>
@@ -182,7 +187,27 @@ ${stats ? `<div class="tiles">
 </div>`, { flash, pending });
 }
 
-function plansPage({ plans, settings, flash, pending, email = { status: { ready: false, reason: '' }, log: [] } }) {
+function payMethodsCard(methods, settings) {
+  const curs = P().currencies();
+  return `<section class="card pay-methods" id="pay">
+  <h2>Ways clients can pay you</h2>
+  <p class="small muted">Switch on every way you accept money, and tick which currencies each one takes. Clients pick one on their Account page, pay, then send you the reference to confirm. Most clients pay by MTN MoMo or Orange Money, and both wallets hold LRD and USD.</p>
+  <form method="post" action="/owner/paymethods" class="stack">
+  ${methods.map(m => `<fieldset class="pm-item${m.on ? ' on' : ''}">
+    <legend class="sr">${esc(m.label)}</legend>
+    <div class="pm-head"><label class="pm-switch"><input type="checkbox" name="${m.id}_on" value="1"${m.on ? ' checked' : ''}> <b>${esc(m.label)}</b></label>
+      <span class="pm-curs">${curs.map(cu => `<label class="check"><input type="checkbox" name="${m.id}_${cu === 'USD' ? 'USD' : 'LRD'}" value="1"${m[cu === 'USD' ? 'USD' : 'LRD'] ? ' checked' : ''}> ${esc(cu)}</label>`).join('')}</span></div>
+    <div class="pm-body">${m.wallet
+      ? `<div class="brand-row"><label>${esc(m.label)} number<input name="${m.id}_number" value="${esc(m.number)}" maxlength="12" inputmode="tel" placeholder="0555589512"></label>
+         <label>Name on the account<input name="${m.id}_name" value="${esc(m.name)}" maxlength="40" placeholder="Blue Hub"></label></div>`
+      : `<label>What clients need to know<textarea name="${m.id}_details" rows="3" maxlength="600" placeholder="${esc(m.hint)}">${esc(m.details)}</textarea></label>`}</div>
+  </fieldset>`).join('')}
+  <button class="btn primary">Save ways to pay</button>
+  </form>
+  <script>document.querySelectorAll('.pm-switch input').forEach(function (c) { c.addEventListener('change', function () { c.closest('.pm-item').classList.toggle('on', c.checked); }); });</script>
+</section>`;
+}
+function plansPage({ plans, settings, flash, pending, email = { status: { ready: false, reason: '' }, log: [] }, methods = [] }) {
   return page('Plans & settings', `
 <h1>Plans &amp; settings</h1>
 <form method="post" action="/owner/plans" class="card table-card owner-plans">
@@ -191,24 +216,22 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
   <table><thead><tr><th>Plan</th>${plans.map(p => `<th><input name="${p.id}_name" value="${esc(p.name)}" maxlength="30" aria-label="Plan name"></th>`).join('')}</tr></thead>
   <tbody>
     <tr><td>Price per month (${esc(settings.currency)})</td>${plans.map(p => `<td><input type="number" name="${p.id}_price" min="0" step="0.01" value="${esc(p.price)}" aria-label="${esc(p.name)} price" required></td>`).join('')}</tr>
+    ${settings.currency !== 'USD' ? `<tr><td>Price per month (USD)<small class="muted">0 = can't pay in USD</small></td>${plans.map(p => `<td><input type="number" name="${p.id}_price_usd" min="0" step="0.01" value="${esc(p.price_usd ?? 0)}" aria-label="${esc(p.name)} price in USD" required></td>`).join('')}</tr>` : ''}
     ${Object.entries(tenant.FEATURES).map(([f, label]) => `<tr><td>${esc(label)}</td>${plans.map(p => `<td><label class="owner-check"><input type="checkbox" name="${p.id}_${f}" value="1"${p.features[f] ? ' checked' : ''}><span class="sr">${esc(p.name)}: ${esc(label)}</span></label></td>`).join('')}</tr>`).join('')}
   </tbody></table>
   <button class="btn primary">Save plans</button>
 </form>
+${payMethodsCard(methods, settings)}
 <section class="card">
   <h2>Settings</h2>
   <form method="post" action="/owner/settings" class="stack">
     <div class="brand-row">
-      <label>Billing currency<input name="currency" value="${esc(settings.currency)}" maxlength="5" required></label>
+      <label>Main billing currency (USD is always offered too)<input name="currency" value="${esc(settings.currency)}" maxlength="5" required></label>
       <label>Free days when you approve a site (0 = none; visitors can try the demo instead)<input type="number" name="trial_days" min="0" max="90" value="${esc(settings.trial_days)}" required></label>
     </div>
     <div class="brand-row">
       <label>Phone number for calls (shown to clients)<input name="contact_local" value="${esc(settings.contact_local)}" maxlength="20"></label>
       <label>WhatsApp number with country code (can be a different number)<input name="contact_intl" value="${esc(settings.contact_intl)}" maxlength="15" inputmode="numeric"></label>
-    </div>
-    <div class="brand-row">
-      <label>MTN MoMo number clients pay to<input name="momo_number" value="${esc(settings.momo_number)}" maxlength="12" inputmode="tel" placeholder="0555589512"></label>
-      <label>Name on that MoMo account<input name="momo_name" value="${esc(settings.momo_name)}" maxlength="40" placeholder="Blue Hub"></label>
     </div>
     <button class="btn primary">Save settings</button>
   </form>
@@ -264,7 +287,7 @@ function signupCard({ plans, settings, values = {}, error, host, from, title = '
       <input id="su-email" type="email" name="email" value="${v('email')}" maxlength="100" autocomplete="email" placeholder="you@example.com">
       <fieldset class="su-plans"><legend>Choose a plan</legend>
         ${plans.map(p => `<label class="su-plan"><input type="radio" name="plan" value="${esc(p.id)}"${p.id === sel ? ' checked' : ''}>
-          <span class="su-plan-box"><span class="su-plan-head"><span class="su-radio" aria-hidden="true"></span><b>${esc(p.name)}</b><span class="su-price">${cash(settings.currency, p.price)}<small>/month</small></span></span>${featureList(p)}</span></label>`).join('')}
+          <span class="su-plan-box"><span class="su-plan-head"><span class="su-radio" aria-hidden="true"></span><b>${esc(p.name)}</b><span class="su-price">${cash(settings.currency, p.price)}<small>/month</small>${settings.currency !== 'USD' && Number(p.price_usd) > 0 ? `<small class="su-usd">or ${cash('USD', p.price_usd)}</small>` : ''}</span></span>${featureList(p)}</span></label>`).join('')}
       </fieldset>
       <div class="su-two">
         <div><label for="su-pw">Admin password</label><input id="su-pw" type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="8+ characters"></div>
@@ -321,41 +344,62 @@ function unavailable({ c, status, adminPath, settings }) {
 <h1 class="v-title">NOT AVAILABLE</h1><p class="v-sub">${esc(c.business)} WiFi sign-in isn't available right now. Please ask the attendant.</p></div>`, { bodyClass: 'voucher' });
 }
 
-function renewCard({ c, plan, plans, settings, pending, history, periods }) {
+function renewCard({ c, plan, plans, settings, pending, history, periods, pay = { currencies: [settings.currency], methods: [] } }) {
   const last = history.find(r => r.status !== 'pending');
-  const hist = history.length ? `<details class="renew-hist"><summary>Payment history</summary><ul>${history.map(r => `<li><span>${day(r.created_at)} · ${r.months} month${r.months > 1 ? 's' : ''} · ${cash(settings.currency, r.amount)}</span>${r.status === 'approved' ? '<span class="badge active">Confirmed</span>' : r.status === 'rejected' ? `<span class="badge revoked">Rejected</span>${r.note ? `<small>${esc(r.note)}</small>` : ''}` : '<span class="badge unused">Waiting</span>'}</li>`).join('')}</ul></details>` : '';
+  const label = id => P().methodLabel(id || 'mtn');
+  const hist = history.length ? `<details class="renew-hist"><summary>Payment history</summary><ul>${history.map(r => `<li><span>${day(r.created_at)} · ${r.months} month${r.months > 1 ? 's' : ''} · ${cash(r.currency || settings.currency, r.amount)} · ${esc(label(r.method))}</span>${r.status === 'approved' ? '<span class="badge active">Confirmed</span>' : r.status === 'rejected' ? `<span class="badge revoked">Rejected</span>${r.note ? `<small>${esc(r.note)}</small>` : ''}` : '<span class="badge unused">Waiting</span>'}</li>`).join('')}</ul></details>` : '';
   if (pending) return `<section class="card renew-card" id="renew">
     <h2>Renew your plan</h2>
     <div class="renew-wait"><span class="badge unused">Waiting for confirmation</span>
-      <p>We received your payment details: <b>${pending.months} month${pending.months > 1 ? 's' : ''} of ${esc(planName(pending.plan))}</b>, ${cash(settings.currency, pending.amount)}, transaction <code>${esc(pending.txn)}</code>. Your site will be renewed as soon as we confirm it, usually within a few hours.</p>
+      <p>We received your payment details: <b>${pending.months} month${pending.months > 1 ? 's' : ''} of ${esc(planName(pending.plan))}</b>, ${cash(pending.currency || settings.currency, pending.amount)} by ${esc(label(pending.method))}, reference <code>${esc(pending.txn)}</code>. Your site will be renewed as soon as we confirm it, usually within a few hours.</p>
       <form method="post" action="/admin/account/renew/cancel"><button class="btn">Made a mistake? Cancel and send again</button></form></div>
     ${hist}</section>`;
-  if (!settings.momo_number) return `<section class="card renew-card" id="renew"><h2>Renew your plan</h2><p>Contact us to renew.</p>${hist}</section>`;
+  if (!pay.methods.length) return `<section class="card renew-card" id="renew"><h2>Renew your plan</h2><p>Contact us to renew.</p>${hist}</section>`;
+  const curs = pay.currencies.filter(cu => pay.methods.some(m => m[cu === 'USD' ? 'USD' : 'LRD']) && (cu !== 'USD' || settings.currency === 'USD' || plans.some(p => Number(p.price_usd) > 0)));
+  const cur0 = curs[0] || settings.currency;
+  const takes = m => curs.filter(cu => m[cu === 'USD' ? 'USD' : 'LRD']);
+  const methodBox = (m, i) => `<label class="pm-opt" data-cur="${takes(m).join(' ')}"${takes(m).includes(cur0) ? '' : ' hidden'}>
+      <input type="radio" name="method" value="${esc(m.id)}"${i === pay.methods.findIndex(x => takes(x).includes(cur0)) ? ' checked' : ''} data-wallet="${m.wallet ? 1 : 0}">
+      <span class="pm-opt-box"><b>${esc(m.label)}</b><small>${takes(m).join(' or ')}</small>
+      <span class="pm-how">${m.wallet
+        ? `Send <b class="rn-total">${cash(cur0, plan.price)}</b> to <b>${esc(m.number)}</b>${m.name ? ` (${esc(m.name)})` : ''}. Choose your <b class="rn-cur">${esc(cur0)}</b> wallet when you pay.`
+        : `Pay <b class="rn-total">${cash(cur0, plan.price)}</b>.<span class="pm-details">${esc(m.details)}</span>`}</span></span></label>`;
+  const priceOf = (p, cu) => cu === 'USD' && settings.currency !== 'USD' ? Number(p.price_usd) : Number(p.price);
   return `<section class="card renew-card" id="renew">
     <h2>Renew your plan</h2>
     ${last && last.status === 'rejected' ? `<p class="brand-lock">Your last payment (${esc(last.txn)}) was not confirmed${last.note ? `: ${esc(last.note)}` : '.'} Please check and send again.</p>` : ''}
     <form method="post" action="/admin/account/renew" class="stack renew-form">
-      <label>Plan<select name="plan" id="rn-plan">${plans.map(p => `<option value="${esc(p.id)}" data-price="${Number(p.price)}"${p.id === plan.id ? ' selected' : ''}>${esc(p.name)} — ${cash(settings.currency, p.price)}/month${p.id === plan.id ? ' (current)' : ''}</option>`).join('')}</select></label>
-      <label>How long<select name="months" id="rn-months">${periods.map(([m]) => `<option value="${m}">${m === 12 ? '1 year' : m + ' month' + (m > 1 ? 's' : '')}</option>`).join('')}</select></label>
-      <ol class="renew-steps">
-        <li>Send <b class="renew-total" id="rn-total">${cash(settings.currency, plan.price)}</b> by MTN MoMo to <b>${esc(settings.momo_number)}</b>${settings.momo_name ? ` (${esc(settings.momo_name)})` : ''}.</li>
-        <li>Enter the transaction ID from your MoMo message, and the number you paid from.</li>
-      </ol>
       <div class="brand-row">
-        <label>Transaction ID<input name="txn" required maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="e.g. 8457291034"></label>
-        <label>Paid from number<input name="payer_phone" required maxlength="16" inputmode="tel" placeholder="0881234567" value="${esc(c.phone || '')}"></label>
+        <label>Plan<select name="plan" id="rn-plan">${plans.map(p => `<option value="${esc(p.id)}" data-LRD="${priceOf(p, settings.currency)}" data-USD="${priceOf(p, 'USD')}"${p.id === plan.id ? ' selected' : ''}>${esc(p.name)} — ${priceBoth(settings, p)}/month${p.id === plan.id ? ' (current)' : ''}</option>`).join('')}</select></label>
+        <label>How long<select name="months" id="rn-months">${periods.map(([m]) => `<option value="${m}">${m === 12 ? '1 year' : m + ' month' + (m > 1 ? 's' : '')}</option>`).join('')}</select></label>
+      </div>
+      ${curs.length > 1 ? `<fieldset class="rn-curs"><legend>Pay in</legend>${curs.map((cu, i) => `<label class="seg"><input type="radio" name="currency" value="${esc(cu)}"${i === 0 ? ' checked' : ''}><span>${cu === 'USD' ? 'US dollars (USD)' : cu === 'LRD' ? 'Liberian dollars (LRD)' : esc(cu)}</span></label>`).join('')}</fieldset>` : `<input type="hidden" name="currency" value="${esc(cur0)}">`}
+      <p class="rn-sum">Total to pay: <b class="rn-total renew-total" id="rn-total">${cash(cur0, plan.price)}</b></p>
+      <fieldset class="pm-opts"><legend>How are you paying?</legend>${pay.methods.map(methodBox).join('')}</fieldset>
+      <p class="small muted">After you pay, enter the reference so we can find your payment.</p>
+      <div class="brand-row">
+        <label><span id="rn-ref-l">Transaction ID or reference</span><input name="txn" required maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="e.g. 8457291034"></label>
+        <label><span id="rn-from-l">Paid from (number or name)</span><input name="payer_phone" required maxlength="40" placeholder="0881234567" value="${esc(c.phone || '')}"></label>
       </div>
       <button class="btn primary">I've paid, renew my site</button>
     </form>
     ${hist}
-    <script>(function(){ var p = document.getElementById('rn-plan'), m = document.getElementById('rn-months'), t = document.getElementById('rn-total'), cur = ${JSON.stringify(settings.currency)};
-      function upd(){ var n = Number(p.options[p.selectedIndex].getAttribute('data-price')) * Number(m.value); t.textContent = cur + ' ' + n.toLocaleString('en-US'); }
-      p.addEventListener('change', upd); m.addEventListener('change', upd); })();</script>
+    <script>(function(){ var f = document.querySelector('.renew-form'), p = document.getElementById('rn-plan'), m = document.getElementById('rn-months'), main = ${JSON.stringify(settings.currency)};
+      function cur(){ var r = f.querySelector('input[name=currency]:checked') || f.querySelector('input[name=currency]'); return r.value; }
+      function upd(){ var c = cur(), o = p.options[p.selectedIndex], n = Number(o.getAttribute(c === 'USD' && main !== 'USD' ? 'data-USD' : 'data-LRD')) * Number(m.value), txt = c + ' ' + n.toLocaleString('en-US');
+        f.querySelectorAll('.rn-total').forEach(function (t) { t.textContent = txt; }); f.querySelectorAll('.rn-cur').forEach(function (t) { t.textContent = c; });
+        var first = null, keep = false;
+        f.querySelectorAll('.pm-opt').forEach(function (l) { var ok = l.getAttribute('data-cur').split(' ').indexOf(c) >= 0, r = l.querySelector('input'); l.hidden = !ok; if (ok && !first) first = r; if (ok && r.checked) keep = true; if (!ok) r.checked = false; });
+        if (!keep && first) first.checked = true;
+        var w = f.querySelector('input[name=method]:checked'), wal = w && w.getAttribute('data-wallet') === '1';
+        document.getElementById('rn-ref-l').textContent = wal ? 'Transaction ID from your message' : 'Reference or receipt number';
+        document.getElementById('rn-from-l').textContent = wal ? 'Number you paid from' : 'Name or number it came from'; }
+      f.addEventListener('change', upd); upd(); })();</script>
   </section>`;
 }
 
 // ---------- client admin: Account + upgrade ----------
-function account({ c, plan, plans, settings, flash, pending, history = [], periods = [] }) {
+function account({ c, plan, plans, settings, flash, pending, history = [], periods = [], pay }) {
   const st = c.effective;
   return layout('Account', `
 <h1>Account</h1>
@@ -364,11 +408,11 @@ function account({ c, plan, plans, settings, flash, pending, history = [], perio
     <h2>Your plan: ${esc(plan.name)}</h2>
     <p>${statusBadge(st)} ${c.expires_at ? `Paid until <b>${day(c.expires_at)}</b> (${Math.max(0, daysLeft(c.expires_at))} days left)` : ''}</p>
     ${featureList(plan)}
-    <p class="small muted">Other plans: ${plans.filter(p => p.id !== plan.id).map(p => `${esc(p.name)} (${cash(settings.currency, p.price)}/month)`).join(', ')}</p>
+    <p class="small muted">Other plans: ${plans.filter(p => p.id !== plan.id).map(p => `${esc(p.name)} (${priceBoth(settings, p)}/month)`).join(', ')}</p>
     ${settings.contact_intl ? `<a class="btn" href="${waLink(settings.contact_intl, `Hello, this is ${c.business} (${c.slug}). I have a question about my plan.`)}" target="_blank" rel="noopener">Questions? WhatsApp us</a>` : ''}
     ${c.api_key ? `<h3>Router API key</h3><p class="small muted">For connecting your router. Keep it secret.</p><code class="owner-key">${esc(c.api_key)}</code>` : ''}
   </section>
-  ${renewCard({ c, plan, plans, settings, pending, history, periods })}
+  ${renewCard({ c, plan, plans, settings, pending, history, periods, pay })}
   <section class="card">
     <h2>Change password</h2>
     <form method="post" action="/admin/account/password" class="stack">
@@ -386,7 +430,7 @@ function upgrade({ feature, title, plans, settings }) {
 <h1>${esc(title)}</h1>
 <section class="card upgrade-card">
   <h2>🔒 ${esc(tenant.FEATURES[feature])} isn't in your plan</h2>
-  <p>${withIt.length ? `Available on: ${withIt.map(p => `<b>${esc(p.name)}</b> (${cash(settings.currency, p.price)}/month)`).join(', ')}.` : 'Not available on any plan right now.'}</p>
+  <p>${withIt.length ? `Available on: ${withIt.map(p => `<b>${esc(p.name)}</b> (${priceBoth(settings, p)}/month)`).join(', ')}.` : 'Not available on any plan right now.'}</p>
   <a class="btn primary" href="/admin/account">See your plan</a>
 </section>`, { admin: true });
 }
@@ -463,12 +507,13 @@ function renewalsPanel(list, settings, back) {
   if (!list.length) return '';
   return `<section class="card renew-panel" id="renewals">
   <h2>Payments to confirm <span class="nav-count">${list.length}</span></h2>
-  <p class="muted small">Check your MoMo for each transaction ID before you confirm. Confirming renews the site straight away.</p>
+  <p class="muted small">Check your MoMo, Orange Money or bank for each reference before you confirm. Confirming renews the site straight away.</p>
   <div class="renew-list">${list.map(r => `<article class="renew-item">
     <div class="renew-main"><b><a href="/owner/clients/${r.client_id}">${esc(r.business)}</a></b>
-      <span class="renew-amt">${cash(settings.currency, r.amount)}</span>
+      <span class="renew-amt">${cash(r.currency || settings.currency, r.amount)}</span>
+      <span class="pm-tag">${esc(P().methodLabel(r.method || 'mtn'))}</span>
       <span class="small muted">${r.months} month${r.months > 1 ? 's' : ''} · ${esc(planName(r.plan))}${r.plan !== r.current_plan ? ` <b>(change from ${esc(planName(r.current_plan))})</b>` : ''}</span></div>
-    <dl class="renew-dl"><dt>Transaction ID</dt><dd><code>${esc(r.txn)}</code></dd><dt>Paid from</dt><dd><a href="tel:${esc(r.payer_phone)}">${esc(r.payer_phone)}</a></dd><dt>Sent</dt><dd>${fmtDate(r.created_at)}</dd></dl>
+    <dl class="renew-dl"><dt>Reference</dt><dd><code>${esc(r.txn)}</code></dd><dt>Paid from</dt><dd><a href="tel:${esc(r.payer_phone)}">${esc(r.payer_phone)}</a></dd><dt>Sent</dt><dd>${fmtDate(r.created_at)}</dd></dl>
     <div class="renew-actions">
       <form method="post" action="/owner/renewals/${r.id}/approve"><input type="hidden" name="back" value="${esc(back)}"><button class="btn approve">Confirm payment</button></form>
       <details><summary class="btn reject">Reject</summary><form method="post" action="/owner/renewals/${r.id}/reject" class="stack"><input type="hidden" name="back" value="${esc(back)}">
@@ -479,10 +524,10 @@ function renewalsPanel(list, settings, back) {
 function planName(id) { try { return require('./platform').planById(id).name; } catch { return id; } }
 function reminderText(c, settings, host) {
   const ended = c.effective === 'expired';
-  const price = (() => { try { return require('./platform').planById(c.plan).price; } catch { return 0; } })();
+  const plan = (() => { try { return P().planById(c.plan); } catch { return { price: 0 }; } })();
   return `Hello ${c.contact_name.split(' ')[0]}, this is ${V.BRAND}. Your WiFi voucher site ${c.business} (${host}/${c.slug}) ${ended ? 'ended' : 'ends'} on ${day(c.expires_at)}. ` +
-    `To renew, send ${cash(settings.currency, price).replace(/&amp;/g, '&')} per month to MTN MoMo ${settings.momo_number}${settings.momo_name ? ` (${settings.momo_name})` : ''}, ` +
-    `then sign in at ${host}/${c.slug}/admin/account and enter the transaction ID. Thank you!`;
+    `The plan is ${priceBoth(settings, plan).replace(/&amp;/g, '&')} per month. You can pay by ${P().payMethods().filter(m => m.on).map(m => m.label).join(', ')}. ` +
+    `Sign in at ${host}/${c.slug}/admin/account to see how, then enter your payment reference. Thank you!`;
 }
 function duePanel(due, settings, host) {
   if (!due.length) return '';
@@ -541,13 +586,13 @@ function billing({ payments, income, settings, pending, renewals = [] }) {
 <h1>Billing</h1>
 ${renewalsPanel(renewals, settings, '/owner/billing')}
 <div class="tiles">
-  <div class="tile"><span>Income this month</span><b>${cash(settings.currency, income.month)}</b></div>
-  <div class="tile"><span>Income all time</span><b>${cash(settings.currency, income.total)}</b></div>
+  <div class="tile"><span>Income this month</span><b>${cashAll(income.month)}</b></div>
+  <div class="tile"><span>Income all time</span><b>${cashAll(income.total)}</b></div>
 </div>
 <div class="card table-card"><table>
   <thead><tr><th>Date</th><th>Client</th><th>Amount</th><th>Covers</th><th>Note</th></tr></thead>
-  <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td><a href="/owner/clients/${p.client_id}">${esc(p.business)}</a></td><td>${cash(settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No client payments recorded yet. Record them on each client\'s page.</td></tr>'}</tbody>
+  <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td><a href="/owner/clients/${p.client_id}">${esc(p.business)}</a></td><td>${cash(p.currency || settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No client payments recorded yet. Record them on each client\'s page.</td></tr>'}</tbody>
 </table></div>`, { pending });
 }
 
-module.exports = { backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
