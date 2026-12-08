@@ -212,6 +212,10 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   r = await req('/owner', { j: own }); ok('owner sees payment to confirm', r.text.includes('Payments to confirm') && r.text.includes('MP84572910') && r.text.includes('change from'));
   ok('billing badge counts it', /Billing<span class="nav-count"[^>]*>1</.test(r.text));
   ok('due list offers WhatsApp reminder', r.text.includes('Due for renewal') && r.text.includes('wa.me/231771234567') && r.text.includes('admin%2Faccount'));
+  r = await req('/owner/billing/sms', { method: 'POST', body: { sms: 'You have received LRD 9,000.00 from 0881234567. Transaction ID: MP84572910. New balance LRD 20,000.00' }, j: own });
+  ok('owner: SMS finds the client renewal', r.text.includes('Found the payment') && r.text.includes(`/owner/renewals/${rn.id}/approve`) && r.text.includes('LRD 9000 · reference MP84572910'));
+  r = await req('/owner/billing/sms', { method: 'POST', body: { sms: 'You have received USD 9,000.00 from 0881234567. Transaction ID: MP84572910.' }, j: own });
+  ok('owner: SMS currency mismatch warned', r.text.includes('amount in the message is different'));
   r = await req(`/owner/renewals/${rn.id}/reject`, { method: 'POST', body: { note: 'Not received', back: '/owner/billing' }, j: own }); ok('reject works', r.loc === '/owner/billing' && pdb().prepare('SELECT status FROM renewals WHERE id=?').get(rn.id).status === 'rejected');
   ok('client sees rejection reason', (await req('/greenwave/admin/account', { j: ex })).text.includes('Not received'));
   await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '3', txn: 'MP84572910', payer_phone: '0881234567' }, j: ex });

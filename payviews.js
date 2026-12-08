@@ -123,7 +123,36 @@ function orderPage({ order, settings, error }) {
 
 const statusLabel = { awaiting_payment: 'Not paid yet', submitted: 'Check & approve', approved: 'Approved', rejected: 'Rejected' };
 
-function adminPayments({ orders, settings, filter, flash }) {
+// "Check a payment text message": the paste box, and what we found
+function smsCard(sms) {
+  const tick = (ok, label, val) => `<li class="${ok === true ? 'ok' : ok === false ? 'bad' : 'na'}"><span aria-hidden="true">${ok === true ? '✓' : ok === false ? '✗' : '–'}</span>${label}${val ? `: <b>${esc(val)}</b>` : ''}${ok === false ? ' <small>(does not match)</small>' : ''}</li>`;
+  let out = '';
+  if (sms && !sms.parsed) out = `<p class="sms-none">That doesn't look like a payment message. Paste the whole text, including the amount and transaction ID.</p>`;
+  else if (sms) {
+    const p = sms.parsed;
+    const read = `<p class="small muted sms-read">Read from the message: ${[p.amount != null ? `${p.currency || ''} ${p.amount}` : null, p.txn ? `transaction ${p.txn}` : null, p.phone ? `from ${p.phone}` : null, p.name].filter(Boolean).map(esc).join(' · ') || 'nothing useful'}</p>`;
+    const one = (r, waiting) => { const o = r.item; return `<article class="sms-match">
+      <div class="sms-match-head"><b>${esc(o.ref)}</b> · ${esc(o.plan_name)} · <b>${money(o.amount)}</b> <span class="small muted">${fmtDate(o.submitted_at || o.created_at)}</span></div>
+      <ul class="sms-checks">${waiting ? '' : tick(r.checks.txn, 'Transaction ID', o.txn_id)}${tick(r.checks.amount, 'Amount', money(o.amount))}${tick(r.checks.phone, 'Paid from', o.payer_phone)}</ul>
+      ${waiting ? `<p class="small">The customer paid but hasn't typed the transaction ID yet. Approving fills in <code>${esc(p.txn || '')}</code> from the message.</p>` : ''}
+      ${r.checks.amount === false ? `<p class="sms-warn">The amount in the message is different. Only approve if you're sure.</p>` : ''}
+      <form method="post" action="/admin/orders/${o.id}/approve">${waiting ? `<input type="hidden" name="txn" value="${esc(p.txn || '')}">` : ''}<button class="btn approve"${waiting && !p.txn ? ' disabled' : ''}>Approve ${esc(o.ref)}</button></form>
+    </article>`; };
+    out = read + (sms.used ? `<p class="sms-warn">This transaction ID was already used to approve <b>${esc(sms.used.ref)}</b>. Don't approve it twice.</p>` : '')
+      + (sms.matches.length ? `<p class="sms-found">✓ Found ${sms.matches.length === 1 ? 'the payment' : `${sms.matches.length} possible payments`}</p>${sms.matches.slice(0, 3).map(r => one(r, false)).join('')}`
+        : sms.waiting.length ? `<p class="sms-found">✓ Found a customer who paid this amount from this number</p>${sms.waiting.slice(0, 3).map(r => one(r, true)).join('')}`
+        : sms.used ? '' : `<p class="sms-none">No payment waiting matches this message. The customer may not have sent their details yet; they will show up below when they do.</p>`);
+  }
+  return `<section class="card sms-card" id="sms">
+    <h2>Check a payment text message</h2>
+    <p class="small muted">Copy the MoMo or Orange Money message you received and paste it here. We find the payment it belongs to, so you don't have to compare numbers by hand.</p>
+    <form method="post" action="/admin/payments/sms" class="stack"><label class="sr" for="sms-text">Payment message</label>
+      <textarea id="sms-text" name="sms" rows="3" maxlength="2000" required placeholder="e.g. You have received LRD 100.00 from 0881234567. Transaction ID: 8457291034…">${sms ? esc(sms.text) : ''}</textarea>
+      <button class="btn primary">Find the payment</button></form>
+    ${out ? `<div class="sms-out" role="status" id="sms-out">${out}</div><script>document.getElementById('sms-out').scrollIntoView({ block: 'center' });</script>` : ''}
+  </section>`;
+}
+function adminPayments({ orders, settings, filter, flash, sms }) {
   const pending = orders.filter(o => o.status === 'submitted');
   const rest = orders.filter(o => o.status !== 'submitted');
   const row = (o) => `<tr class="${o.status === 'submitted' ? 'row-pending' : ''}">
@@ -151,9 +180,10 @@ function adminPayments({ orders, settings, filter, flash }) {
   </fieldset>`;
   return layout('Payments', `
 <h1>Payments</h1>
-<p class="muted lead">Customers who pay with mobile money appear here. Check each one against the payment SMS on your phone (same amount and transaction ID) before approving. Approving creates their voucher and shows it on their screen.</p>
+<p class="muted lead">Customers who pay with mobile money appear here. Paste the payment text message below to find the matching payment, or check the amount and transaction ID yourself before approving. Approving creates their voucher and shows it on their screen.</p>
 <div class="pay-grid">
   <div class="pay-main">
+    ${smsCard(sms)}
     <h2 class="section-h">Waiting for you ${pending.length ? `<span class="nav-count">${pending.length}</span>` : ''}</h2>
     ${table(pending, 'Nothing to check right now.')}
     <h2 class="section-h">History</h2>
@@ -170,7 +200,7 @@ ${V.isCashier() ? '' : `  <section class="card pay-side">
 </div>
 <script>
 // Refresh every 20s to show new payments, unless you're typing
-setInterval(function(){ var a=document.activeElement; if(!a || !/INPUT|TEXTAREA|SELECT/.test(a.tagName)) location.reload(); }, 20000);
+${sms ? '' : `setInterval(function(){ var a=document.activeElement, t=document.getElementById('sms-text'); if((!a || !/INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !(t && t.value)) location.reload(); }, 20000);`}
 </script>`, { admin: true, flash });
 }
 

@@ -1479,3 +1479,44 @@ li.next .setup-tick{border-color:#ffcc00}
 .fx-note{margin:-.4rem 0 0}
 .lp-fx{margin:.7rem 0 0;font-size:.82rem;color:#6b6f8a}
 @media (max-width:560px){.fx-now{grid-template-columns:1fr 1fr}}
+
+/* ---------- phone tab bar ---------- */
+.tabbar,.more-sheet{display:none}
+@media (max-width:760px){
+  body.admin .topbar nav{display:none}
+  body.admin{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .tabbar{display:flex;position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;background:#020560;border-radius:24px;padding:6px;box-shadow:0 10px 30px rgba(2,5,96,.35)}
+  .tabbar a,.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px 6px;border-radius:18px;color:rgba(255,255,255,.72);text-decoration:none;font:inherit;font-size:.7rem;font-weight:600;background:none;border:0;cursor:pointer;position:relative;min-width:0}
+  .tabbar a[aria-current="page"],.tabbar .tab-more.is-current,.tabbar .tab-more[aria-expanded="true"]{background:#ffcc00;color:#020560}
+  .tabbar a:focus-visible,.tabbar button:focus-visible{outline:3px solid #ffcc00;outline-offset:1px}
+  .tab-dot{position:absolute;top:3px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-style:normal;font-size:.68rem;line-height:18px;text-align:center}
+  .more-sheet{display:block;position:fixed;inset:0;z-index:55;background:rgba(2,5,40,.45)}
+  .more-sheet[hidden]{display:none}
+  .more-panel{position:absolute;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));background:#fff;border-radius:24px;padding:1rem 1rem 1.1rem;box-shadow:0 20px 50px rgba(2,5,96,.3);animation:sheetUp .18s ease-out}
+  .more-h{margin:.2rem 0 .45rem;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .more-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.8rem}
+  .more-grid a{display:block;padding:.8rem .9rem;border-radius:14px;background:var(--bg);color:#020560;font-weight:600;text-decoration:none}
+  .more-grid a[aria-current="page"]{background:#fff8d6;box-shadow:inset 0 0 0 2px #ffcc00}
+  .more-logout{width:100%;justify-content:center}
+  body.sheet-open{overflow:hidden}
+  body.admin .site-foot{padding-bottom:1rem}
+}
+@keyframes sheetUp{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.more-panel{animation:none}}
+
+/* ---------- paste a payment text message ---------- */
+.sms-card{margin-bottom:1.2rem;border:2px solid #ffcc00 !important}
+.sms-card textarea{font-size:.92rem}
+.sms-out{margin-top:1rem;display:grid;gap:.7rem}
+.sms-read{margin:0}
+.sms-found{margin:0;font-weight:700;color:#166534}
+.sms-none{margin:0;background:var(--bg);border-radius:12px;padding:.7rem .9rem}
+.sms-warn{margin:0;background:#fef3c7;color:#92400e;border-radius:12px;padding:.6rem .85rem;font-size:.9rem}
+.sms-match{border:1px solid var(--line);border-radius:16px;padding:.85rem 1rem;display:grid;gap:.55rem;background:#fff}
+.sms-match p{margin:0}
+.sms-checks{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.4rem .9rem;font-size:.9rem}
+.sms-checks li span{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;margin-right:.35rem;font-size:.75rem;font-weight:700}
+.sms-checks li.ok span{background:#dcfce7;color:#166534}
+.sms-checks li.bad span{background:#fee2e2;color:#991b1b}
+.sms-checks li.na span{background:var(--bg);color:var(--muted)}
+.sms-match form{margin:0}

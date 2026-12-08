@@ -128,6 +128,42 @@ function shareTags(title, share, admin) {
 <meta name="twitter:card" content="${s.wide ? 'summary_large_image' : 'summary'}"><meta name="twitter:title" content="${esc(s.title)}"><meta name="twitter:description" content="${esc(s.description)}"><meta name="twitter:image" content="${esc(img)}">`;
 }
 const SHARE_IMG = () => { try { return '/static/og-image.jpg?v=' + require('node:fs').statSync(require('node:path').join(__dirname, 'public/og-image.jpg')).mtimeMs.toFixed(0); } catch { return '/static/og-image.jpg'; } };
+// Every admin page, in menu order
+function adminLinks() {
+  return isCashier() ? [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
+    : [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])];
+}
+const TAB_ICONS = {
+  Dashboard: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+  Sell: '<path d="M4 7h16l-1.5 12h-13z"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/>',
+  Payments: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/><path d="M9.5 9.5l2 2 3.5-4"/>',
+  Vouchers: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  More: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+};
+const MORE_GROUPS = [['Selling', ['Batches', 'Announce']], ['Settings', ['Plans', 'Team', 'Router', 'Branding', 'Account']]];
+// Phones: a bottom tab bar with the four everyday pages, and "More" for the rest
+function tabBar(title) {
+  const links = adminLinks(), main = ['Dashboard', 'Sell', 'Payments', 'Vouchers'];
+  const tabs = links.filter(([, l]) => main.includes(l)), rest = links.filter(([, l]) => !main.includes(l));
+  const icon = l => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${TAB_ICONS[l]}</svg>`;
+  const n = views.pendingCount(), inMore = rest.some(([, l]) => l === title);
+  const groups = MORE_GROUPS.map(([g, ls]) => [g, rest.filter(([, l]) => ls.includes(l))]).filter(([, ls]) => ls.length);
+  return `<nav class="tabbar" aria-label="Main">
+  ${tabs.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${icon(l)}<span>${l === 'Dashboard' ? 'Home' : l}</span>${l === 'Payments' && n ? `<i class="tab-dot" aria-label="${n} waiting">${n}</i>` : ''}</a>`).join('')}
+  <button type="button" class="tab-more${inMore ? ' is-current' : ''}" aria-expanded="false" aria-controls="more-sheet">${icon('More')}<span>More</span></button>
+</nav>
+<div class="more-sheet" id="more-sheet" hidden>
+  <div class="more-panel" role="dialog" aria-label="More pages">
+    ${groups.map(([g, ls]) => `<p class="more-h">${g}</p><div class="more-grid">${ls.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l === 'Announce' ? 'Announcements' : l}</a>`).join('')}</div>`).join('')}
+    <form method="post" action="/admin/logout"><button class="btn more-logout">Log out</button></form>
+  </div>
+</div>
+<script>(function(){ var b = document.querySelector('.tab-more'), s = document.getElementById('more-sheet'); if (!b || !s) return;
+  function set(open){ s.hidden = !open; b.setAttribute('aria-expanded', open); document.body.classList.toggle('sheet-open', open); }
+  b.addEventListener('click', function(){ set(s.hidden); });
+  s.addEventListener('click', function(e){ if (e.target === s) set(false); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') set(false); }); })();</script>`;
+}
 function layout(title, body, { admin = false, flash, bodyClass, topbar, docTitle, share } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -146,9 +182,8 @@ ${shareTags(title, share, admin)}
 <body class="${bodyClass || (admin ? 'admin' : 'portal')}">
 ${!admin && bodyClass !== 'auth' && bodyClass !== 'lp' ? '<div id="bh-ann" class="ann-bar" hidden></div>' : ''}
 ${admin ? (topbar || `<header class="topbar"><a class="logo" href="/admin"><img src="${brand.url('logo.png')}" alt="" width="34" height="34">${esc(brand.get().name)} <span>${isCashier() ? esc(tenant.ctx().user.name) + ' · Cashier' : 'Admin'}</span></a>
-<nav>${(isCashier() ? [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
-  : [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])]).map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
-<form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>`) : ''}
+<nav>${adminLinks().map(([href, label]) => { const n = label === 'Payments' ? views.pendingCount() : 0; return `<a href="${href}"${label === title ? ' aria-current="page"' : ''}>${label}${n ? `<span class="nav-count" aria-label="${n} waiting">${n}</span>` : ''}</a>`; }).join('')}</nav>
+<form class="logout" method="post" action="/admin/logout"><button class="logout-btn" type="submit"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Log out</button></form></header>${tabBar(title)}`) : ''}
 <main class="${admin ? 'wrap' : 'center'}">
 ${demoBar(admin)}
 ${admin && !topbar && (tenant.ctx().user || {}).actor === 'owner' ? `<div class="owner-banner" role="note"><span>👑 You're in <b>${esc(brand.get().name)}</b> as the platform owner.</span><span><a href="/owner/sites">All sites</a> · <a href="/owner">Control Panel</a></span></div>` : ''}

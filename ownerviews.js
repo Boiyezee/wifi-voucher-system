@@ -612,9 +612,31 @@ function backupPage({ flash, pending, clients }) {
 </script>`, { flash, pending });
 }
 
-function billing({ payments, income, settings, pending, renewals = [] }) {
+function ownerSmsCard(sms, settings) {
+  let out = '';
+  if (sms && !sms.parsed) out = `<p class="sms-none">That doesn't look like a payment message. Paste the whole text.</p>`;
+  else if (sms) {
+    const p = sms.parsed, tick = (ok, label, val) => `<li class="${ok === true ? 'ok' : ok === false ? 'bad' : 'na'}"><span aria-hidden="true">${ok === true ? '✓' : ok === false ? '✗' : '–'}</span>${label}: <b>${esc(val)}</b></li>`;
+    out = `<p class="small muted sms-read">Read from the message: ${[p.amount != null ? `${p.currency || ''} ${p.amount}` : null, p.txn ? `reference ${p.txn}` : null, p.phone ? `from ${p.phone}` : null].filter(Boolean).map(esc).join(' · ') || 'nothing useful'}</p>`
+      + (sms.used ? `<p class="sms-warn">This reference was already confirmed for <b>${esc(sms.used.business)}</b>.</p>` : '')
+      + (sms.matches.length ? `<p class="sms-found">✓ Found the payment</p>` + sms.matches.slice(0, 3).map(({ item: r, checks }) => `<article class="sms-match">
+        <div class="sms-match-head"><b>${esc(r.business)}</b> · ${r.months} month${r.months > 1 ? 's' : ''} of ${esc(planName(r.plan))}</div>
+        <ul class="sms-checks">${tick(checks.txn, 'Reference', r.txn)}${tick(checks.amount, 'Amount', cash(r.currency || settings.currency, r.amount))}${tick(checks.phone, 'Paid from', r.payer_phone)}</ul>
+        ${checks.amount === false ? '<p class="sms-warn">The amount in the message is different. Only confirm if you\'re sure.</p>' : ''}
+        <form method="post" action="/owner/renewals/${r.id}/approve"><input type="hidden" name="back" value="/owner/billing"><button class="btn approve">Confirm payment</button></form></article>`).join('')
+        : sms.used ? '' : '<p class="sms-none">No client payment waiting matches this message.</p>');
+  }
+  return `<section class="card sms-card" id="sms"><h2>Check a payment text message</h2>
+  <p class="small muted">Paste the MoMo or Orange Money message you received from a client. We find the renewal it belongs to.</p>
+  <form method="post" action="/owner/billing/sms" class="stack"><label class="sr" for="sms-text">Payment message</label>
+    <textarea id="sms-text" name="sms" rows="3" maxlength="2000" required placeholder="Paste the message here">${sms ? esc(sms.text) : ''}</textarea>
+    <button class="btn primary">Find the payment</button></form>
+  ${out ? `<div class="sms-out" role="status" id="sms-out">${out}</div><script>document.getElementById('sms-out').scrollIntoView({ block: 'center' });</script>` : ''}</section>`;
+}
+function billing({ payments, income, settings, pending, renewals = [], flash, sms }) {
   return page('Billing', `
 <h1>Billing</h1>
+${renewals.length || sms ? ownerSmsCard(sms, settings) : ''}
 ${renewalsPanel(renewals, settings, '/owner/billing')}
 <div class="tiles">
   <div class="tile"><span>Income this month</span><b>${cashAll(income.month)}</b></div>
@@ -623,7 +645,7 @@ ${renewalsPanel(renewals, settings, '/owner/billing')}
 <div class="card table-card"><table>
   <thead><tr><th>Date</th><th>Client</th><th>Amount</th><th>Covers</th><th>Note</th></tr></thead>
   <tbody>${payments.map(p => `<tr><td class="small">${fmtDate(p.created_at)}</td><td><a href="/owner/clients/${p.client_id}">${esc(p.business)}</a></td><td>${cash(p.currency || settings.currency, p.amount)}</td><td>${p.days} days</td><td class="small">${esc(p.note || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No client payments recorded yet. Record them on each client\'s page.</td></tr>'}</tbody>
-</table></div>`, { pending });
+</table></div>`, { pending, flash });
 }
 
 module.exports = { rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

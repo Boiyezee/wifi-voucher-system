@@ -10,6 +10,7 @@ const { qrSvg } = require('./qr');
 const loadingPage = require('./loading');
 const brand = require('./brand');
 const P = require('./payviews');
+const SMS = require('./smsparse');
 const AV = require('./annviews');
 const BV = require('./brandviews');
 const tenant = require('./tenant');
@@ -462,10 +463,29 @@ route('POST', '/admin/payments/settings', async (req, res) => {
   db.setSettings(out); act(req, 'Changed mobile money settings', ['mtn', 'orange'].map(m => `${m}: ${out[m + '_enabled'] === '1' ? out[m + '_number'] : 'off'}`).join(', '));
   redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
 }, MM);
+// Paste the payment text message: we read it and find the payment it belongs to
+route('POST', '/admin/payments/sms', async (req, res) => {
+  const b = await readBody(req), text = String(b.sms || '').slice(0, 2000);
+  const sms = SMS.parse(text);
+  const orders = db.listOrders({ limit: 300 });
+  let result = { text, parsed: sms, matches: [], waiting: [], used: null };
+  if (sms) {
+    const fit = o => ({ ...o, txn: o.txn_id, phone: o.payer_phone, currency: null });
+    result.matches = SMS.match(sms, orders.filter(o => o.status === 'submitted').map(fit));
+    // paid, but the customer has not typed the transaction ID yet
+    result.waiting = SMS.match({ ...sms, txn: null }, orders.filter(o => o.status === 'awaiting_payment' && Date.now() - Date.parse(o.created_at) < 3 * 86400e3).map(fit)).filter(r => r.checks.amount && r.checks.phone);
+    if (sms.txn) result.used = orders.find(o => o.status === 'approved' && SMS.normTxn(o.txn_id) === SMS.normTxn(sms.txn)) || null;
+  }
+  send(res, 200, P.adminPayments({ orders, settings: db.getSettings(), sms: result }));
+}, MMC);
 route('POST', '/admin/orders/:id/:action', async (req, res, { params }) => {
   const b = await readBody(req);
   try {
-    if (params.action === 'approve') { const o = db.approveOrder(Number(params.id)); act(req, 'Approved payment', `${o.ref} · ${o.plan_name} · ${o.amount} · txn ${o.txn_id}`); return redirect(res, '/admin/payments', flashCookie('ok', `${o.ref} approved. Voucher ${o.voucher_code} is now showing on the customer's screen.`)); }
+    if (params.action === 'approve') {
+      // From a pasted SMS: the customer paid but never typed the transaction ID, so it is filled in from the message
+      const before = db.getOrder(Number(params.id));
+      if (before && b.txn && (before.status === 'awaiting_payment' || before.status === 'rejected')) { const r = db.submitTxn(before.token, b.txn); if (!r.ok) throw new Error(r.error); }
+      const o = db.approveOrder(Number(params.id)); act(req, 'Approved payment', `${o.ref} · ${o.plan_name} · ${o.amount} · txn ${o.txn_id}`); return redirect(res, '/admin/payments', flashCookie('ok', `${o.ref} approved. Voucher ${o.voucher_code} is now showing on the customer's screen.`)); }
     if (params.action === 'reject') { db.rejectOrder(Number(params.id), b.reason); act(req, 'Rejected payment', `${db.getOrder(Number(params.id))?.ref} ${b.reason ? '· ' + b.reason : ''}`); return redirect(res, '/admin/payments', flashCookie('ok', 'Payment rejected. The customer can correct the transaction ID and resubmit.')); }
     send(res, 404, 'Not found');
   } catch (e) { redirect(res, '/admin/payments', flashCookie('error', e.message)); }
@@ -998,7 +1018,14 @@ route('POST', '/owner/backup/restore', async (req, res) => {
     json(res, 200, { ok: true, msg: `Restored the backup from ${new Date(r.created_at).toUTCString().slice(5, 22)}: ${r.clients} client${r.clients === 1 ? '' : 's'}, ${r.sites} client site${r.sites === 1 ? '' : 's'} with data.` });
   } catch (e) { console.error(e); json(res, 400, { ok: false, error: e.message }); }
 }, O);
-route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals: platform.pendingRenewals() })), O);
+route('GET', '/owner/billing', (req, res) => send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals: platform.pendingRenewals(), flash: ownerFlash(req, res) })), O);
+route('POST', '/owner/billing/sms', async (req, res) => {
+  const text = String((await readBody(req)).sms || '').slice(0, 2000), sms = SMS.parse(text), renewals = platform.pendingRenewals();
+  const main = platform.settings().currency;
+  const result = { text, parsed: sms, matches: sms ? SMS.match(sms, renewals.map(r => ({ ...r, phone: r.payer_phone, currency: r.currency || main }))) : [] };
+  if (sms && sms.txn) result.used = platform.pdb.prepare("SELECT r.*, c.business FROM renewals r JOIN clients c ON c.id = r.client_id WHERE r.status = 'approved' AND upper(replace(replace(r.txn, '.', ''), '-', '')) = ?").get(SMS.normTxn(sms.txn)) || null;
+  send(res, 200, OV.billing({ payments: platform.allPayments(), income: platform.income(), settings: platform.settings(), pending: platform.pendingCount(), renewals, sms: result }));
+}, O);
 route('GET', '/owner/plans', (req, res) => send(res, 200, OV.plansPage({ plans: platform.plans(), settings: platform.settings(), flash: ownerFlash(req, res), pending: platform.pendingCount(),
   email: { status: mailer.status(), log: platform.emailLog(30) }, methods: platform.payMethods(), currencies: platform.currencies(), fx: platform.fx() })), O);
 // Exchange rate for USD prices

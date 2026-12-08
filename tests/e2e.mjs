@@ -125,6 +125,17 @@ r = await req(orderUrl + '/txn', { method: 'POST', body: { txn_id: 'MP2612.0001.
 const c2j = jar(); const r2 = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0889999999' }, j: c2j });
 r = await req(r2.loc + '/txn', { method: 'POST', body: { txn_id: 'mp2612.0001.a1' }, j: c2j }); ok('duplicate txn id blocked', r.text.includes('already been used'));
 r = await req('/admin/payments', { j: adm }); ok('admin sees waiting payment + badge', r.text.includes('MP2612.0001.A1') && r.text.includes('nav-count'));
+// paste the payment SMS
+r = await req('/admin/payments', { j: adm }); ok('payments page has SMS paste box', r.text.includes('Check a payment text message') && r.text.includes('action="/admin/payments/sms"'));
+r = await req('/admin/payments/sms', { method: 'POST', body: { sms: "Y'ello! You have received LRD 150.00 from KOLLIE JOHNSON 0881234567. Transaction ID: MP2612.0001.A1. Your new balance is LRD 5,250.00." }, j: adm });
+ok('SMS finds the submitted order', r.text.includes('Found the payment') && /sms-checks"><li class="ok">[\s\S]*?Transaction ID/.test(r.text) && r.text.includes('Approve ORD') || r.text.includes('>Approve '), r.text.slice(r.text.indexOf('sms-out'), r.text.indexOf('sms-out') + 600));
+ok('SMS: reads amount not balance', r.text.includes('LRD 150 · transaction MP2612.0001.A1 · from 0881234567'));
+r = await req('/admin/payments/sms', { method: 'POST', body: { sms: 'You have received LRD 999.00 from 0881234567. Transaction ID: MP2612.0001.A1.' }, j: adm });
+ok('SMS: wrong amount warned', r.text.includes('amount in the message is different'));
+r = await req('/admin/payments/sms', { method: 'POST', body: { sms: 'You have received LRD 40.00 from 0770000000. Transaction ID: ZZ99999999.' }, j: adm });
+ok('SMS: no match says so', r.text.includes('No payment waiting matches'));
+r = await req('/admin/payments/sms', { method: 'POST', body: { sms: 'hello there' }, j: adm }); ok('SMS: junk handled', r.status === 200 && r.text.includes("doesn't look like a payment message"));
+ok('SMS check needs login', (await req('/admin/payments/sms', { method: 'POST', body: { sms: 'x' }, j: jar() })).loc === '/admin/login');
 const oid = db.prepare("SELECT id FROM orders WHERE txn_id = 'MP2612.0001.A1'").get().id;
 r = await req(`/admin/orders/${oid}/approve`, { method: 'POST', j: adm }); ok('approve works', r.status === 303);
 r = await req(`/admin/orders/${oid}/approve`, { method: 'POST', j: adm }); ok('double approve blocked', decodeURIComponent(r.h.get('set-cookie') || '').includes('Only submitted'));
@@ -255,6 +266,21 @@ ok('quick-sold voucher keeps old price', db.prepare('SELECT sale_price FROM vouc
 r = await req('/admin', { j: adm }); ok('checklist ticks prices', /class="done"[\s\S]{0,200}Set your prices/.test(r.text));
 r = await req('/admin/setup/hide', { method: 'POST', j: adm }); ok('hide checklist', r.status === 303);
 r = await req('/admin', { j: adm }); ok('checklist gone after hide', !r.text.includes('Get your hotspot ready') && r.text.includes('qs-btn'));
+
+// SMS for a customer who paid but never typed the transaction ID
+{ const wj = jar(); const w = await req('/buy', { method: 'POST', body: { plan_id: '1', method: 'mtn', payer_phone: '0886665544' }, j: wj });
+  const wo = db.prepare("SELECT o.*, p.price FROM orders o JOIN plans p ON p.id = o.plan_id WHERE payer_phone = '0886665544'").get();
+  r = await req('/admin/payments/sms', { method: 'POST', body: { sms: `You have received LRD ${wo.amount}.00 from 231886665544. Financial Transaction Id: 778899001.` }, j: adm });
+  ok('SMS finds paid-but-not-sent order', r.text.includes("hasn't typed the transaction ID") && r.text.includes('name="txn" value="778899001"'));
+  r = await req(`/admin/orders/${wo.id}/approve`, { method: 'POST', body: { txn: '778899001' }, j: adm });
+  const wa = db.prepare('SELECT * FROM orders WHERE id = ?').get(wo.id);
+  ok('approve from SMS fills txn + approves', wa.status === 'approved' && wa.txn_id === '778899001' && wa.voucher_id);
+  r = await req('/admin/payments/sms', { method: 'POST', body: { sms: `You have received LRD ${wo.amount}.00 from 0886665544. Transaction ID: 778899001.` }, j: adm });
+  ok('SMS: used transaction warned', r.text.includes('already used to approve')); }
+// phone tab bar
+r = await req('/admin/plans', { j: adm });
+ok('tab bar with Home/Sell/Payments/Vouchers/More', r.text.includes('class="tabbar"') && ['Home', 'Sell', 'Payments', 'Vouchers', 'More'].every(t => r.text.includes(`<span>${t}</span>`)));
+ok('More sheet lists the rest, current page marked', r.text.includes('id="more-sheet"') && r.text.includes('tab-more is-current') && /more-grid">[\s\S]*href="\/admin\/batches">Batches[\s\S]*href="\/admin\/plans" aria-current="page">Plans/.test(r.text));
 
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
 process.exit(fail ? 1 : 0);
