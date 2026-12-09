@@ -1201,7 +1201,7 @@ async function dispatch(req, res, url, pathname) {
   if (pathname.startsWith('/static/')) {
     const file = path.join(STATIC, path.normalize(pathname.slice(8)).replace(/^(\.\.[/\\])+/, ''));
     if (!file.startsWith(STATIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
-    return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.js':'text/javascript','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
+    return send(res, 200, fs.readFileSync(file), ({'.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.json':'application/json','.svg':'image/svg+xml','.ico':'image/x-icon','.js':'text/javascript','.webmanifest':'application/manifest+json'})[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'public, max-age=3600' });
   }
   // A client site that isn't live (awaiting approval, suspended, expired) shows a notice instead. You (the owner) can still look in.
   if (!t.main) {

@@ -37,6 +37,10 @@ r = await req('/signup', { method: 'POST', body: { ...SU, agree: '' } }); ok('mu
 r = await req('/signup'); ok('sign-up has terms checkbox + links', r.text.includes('name="agree"') && r.text.includes('href="/terms"') && r.text.includes('href="/privacy"'));
 r = await req('/terms'); ok('terms page', r.status === 200 && r.text.includes('Terms of Service') && r.text.includes('Supreme World Corporation') && r.text.includes('Plans and payment') && !r.text.includes('{brand}') && r.text.includes('0555589512') && r.text.includes('0880220132'));
 r = await req('/privacy'); ok('privacy page', r.status === 200 && r.text.includes('Privacy Policy') && r.text.includes('What we collect from WiFi customers') && !/\{(brand|company|call|whatsapp|contact)\}/.test(r.text));
+{ const poses = new Set(); for (let i = 0; i < 25; i++) poses.add(((await req('/business')).text.match(/class="lp-mascot" src="[^"]+" width="\d+" height="\d+" alt="[^"]+" data-pose="([a-z-]+)"/) || [])[1]);
+  ok('landing hero rotates mascot poses', poses.size >= 3 && !poses.has(undefined), [...poses].join()); }
+ok('terms page uses the suit mascot', (await req('/terms')).text.includes('data-pose="suit-laptop"'));
+r = await req('/static/mascots/thumbs-up.webp'); ok('mascot images served as webp', r.status === 200 && r.h.get('content-type') === 'image/webp');
 ok('business page footer links legal', (await req('/business')).text.includes('href="/privacy"'));
 r = await req('/signup', { method: 'POST', body: { ...SU, password2: 'nope' } }); ok('password mismatch refused', r.status === 400 && r.text.includes('do not match'));
 r = await req('/signup', { method: 'POST', body: { ...SU, phone: '12' } }); ok('bad phone refused', r.status === 400 && r.text.includes('mobile number'));

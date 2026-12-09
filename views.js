@@ -5,8 +5,31 @@ const brand = require('./brand');
 const tenant = require('./tenant');
 
 const CSS_BASE_V = require('node:crypto').createHash('md5').update(require('node:fs').readFileSync(require('node:path').join(__dirname,'public','style.css'))).digest('hex').slice(0,8);
+// The mascot's poses (public/mascots/*.webp, from the knees up). Pages pick one at random from a list that suits them.
+const MASCOTS = {
+  logo: { src: '/static/mascot.webp', w: 560, h: 1035, alt: 'The Blue Hub mascot, laughing, in a blue sweater with the Blue Hub logo' },
+  'ok-hand': { w: 631, h: 900, alt: 'The Blue Hub mascot smiling and making an OK sign' },
+  standing: { w: 419, h: 900, alt: 'The Blue Hub mascot laughing in a blue sweater' },
+  laptop: { w: 552, h: 900, alt: 'The Blue Hub mascot smiling with a laptop' },
+  'suit-laptop': { w: 657, h: 900, alt: 'The Blue Hub mascot in a navy suit with a laptop and backpack' },
+  'thumbs-up': { w: 525, h: 900, alt: 'The Blue Hub mascot giving two thumbs up' },
+  'open-arms': { w: 743, h: 900, alt: 'The Blue Hub mascot cheering with open arms' },
+  'student-laptop': { w: 644, h: 900, alt: 'The Blue Hub mascot with a backpack and laptop' },
+};
+const MASCOT_POOLS = {
+  hero: ['logo', 'ok-hand', 'standing', 'laptop', 'thumbs-up', 'open-arms', 'student-laptop', 'suit-laptop'],
+  contact: ['ok-hand', 'thumbs-up', 'laptop', 'standing'],
+  legal: ['suit-laptop'],
+  welcome: ['open-arms', 'thumbs-up', 'ok-hand'],
+  signup: ['laptop', 'student-laptop', 'suit-laptop'],
+};
+function mascotImg(pool = 'hero', cls = 'lp-mascot', extra = '') {
+  const ids = MASCOT_POOLS[pool] || [pool]; const id = ids[Math.floor(Math.random() * ids.length)] || 'logo';
+  const m = MASCOTS[id] || MASCOTS.logo, src = m.src || `/static/mascots/${id}.webp`;
+  return `<img class="${cls}" src="${src}?v=${MASCOT_V}" width="${m.w}" height="${m.h}" alt="${m.alt}" data-pose="${id}"${extra}>`;
+}
 // Version tag for the mascot pictures, from their contents, so browsers fetch a new picture when it changes
-const MASCOT_V = (() => { try { const c = require('node:crypto'), f = require('node:fs'), d = require('node:path').join(__dirname, 'public'); return c.createHash('sha1').update(f.readFileSync(d + '/mascot.webp')).update(f.readFileSync(d + '/mascot-face.jpg')).digest('hex').slice(0, 8); } catch { return '1'; } })();
+const MASCOT_V = (() => { try { const c = require('node:crypto'), f = require('node:fs'), d = require('node:path').join(__dirname, 'public'); return c.createHash('sha1').update(f.readFileSync(d + '/mascot.webp')).update(f.readFileSync(d + '/mascot-face.jpg')).update(f.readdirSync(d + '/mascots').sort().map(n => f.statSync(d + '/mascots/' + n).size).join()).digest('hex').slice(0, 8); } catch { return '1'; } })();
 const cssV = () => CSS_BASE_V + brand.get().version;
 const isCashier = () => (tenant.ctx().user || {}).role === 'cashier';
 // Phone link for a local Liberian number (0555589512 -> tel:+231555589512)
@@ -223,7 +246,7 @@ document.querySelectorAll('.table-card table').forEach(function(t){
 const badge = s => `<span class="badge ${s}">${s}</span>`;
 
 const views = {
-  SHARE_IMG, fmtLimits, MASCOT_V, telHref, demoBlocked,
+  SHARE_IMG, fmtLimits, MASCOT_V, mascotImg, telHref, demoBlocked,
   isCashier,
   // 'admin' / 'owner' / 'cashier:joe' / 'agent:sam' -> readable
   actorLabel(a) { if (!a) return 'Admin'; if (a === 'admin') return 'Admin'; if (a === 'owner') return 'Platform owner'; if (a === 'router') return 'Router'; const [k, u] = String(a).split(':'); return (k === 'cashier' ? 'Cashier ' : k === 'agent' ? 'Agent ' : '') + (u || a); },

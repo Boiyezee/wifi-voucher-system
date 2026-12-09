@@ -86,7 +86,7 @@ ${lpNav('')}
   </div>
   <div class="lp-hero-art">
     <span class="lp-halo" aria-hidden="true"></span>
-    <img class="lp-mascot" src="/static/mascot.webp?v=${V.MASCOT_V}" width="560" height="1035" alt="The Blue Hub mascot, laughing, in a blue sweater with the Blue Hub logo">
+    ${V.mascotImg('hero')}
     <div class="lp-float lp-float-a" aria-hidden="true"><span class="lp-float-ico">${svg('ticket', 18)}</span><div><b>Voucher sold</b><small>1 day · ${esc(cur)} 100</small></div></div>
     <div class="lp-float lp-float-b" aria-hidden="true"><span class="lp-float-ico">${svg('phone', 18)}</span><div><b>MoMo payment</b><small>Confirmed</small></div></div>
     <div class="lp-bubble" aria-hidden="true"><span>Get online in seconds!</span></div>
@@ -256,7 +256,7 @@ ${lpNav('/business', '')}
 <section class="lp-hero lp-hero-slim legal-hero"><div class="lp-hero-copy">
   <p class="lp-kicker">Legal</p><h1>${title}</h1>
   <p class="lp-sub">Last updated ${updated}. Written in plain language. ${kind === 'terms' ? 'Please also read our <a href="/privacy">Privacy Policy</a>.' : 'Please also read our <a href="/terms">Terms of Service</a>.'}</p>
-</div></section>
+</div><div class="legal-art" aria-hidden="false">${V.mascotImg('legal', 'legal-mascot')}</div></section>
 <div class="legal-wrap">
   <nav class="legal-toc" aria-label="On this page"><b>On this page</b><ol>${doc.map(([h]) => `<li><a href="#${slug(h)}">${fill(h)}</a></li>`).join('')}</ol></nav>
   <article class="legal-doc">${doc.map(([h, ...blocks]) => `<section id="${slug(h)}"><h2>${fill(h)}</h2>${blocks.map(b => Array.isArray(b) ? `<ul>${b.map(x => `<li>${fill(x)}</li>`).join('')}</ul>` : `<p>${fill(b)}</p>`).join('')}</section>`).join('')}</article>
@@ -281,7 +281,7 @@ ${lpNav('/business', 'Contact')}
     <h1>Let's talk about <span>your WiFi</span></h1>
     <p class="lp-lead">Questions about plans, routers or your site? Send us a message, call or WhatsApp us. We reply to every message.</p>
   </div>
-  <div class="lp-contact-art"><span class="lp-halo" aria-hidden="true"></span><img class="lp-mascot" src="/static/mascot.webp?v=${V.MASCOT_V}" width="560" height="1035" alt="The Blue Hub mascot, laughing"></div>
+  <div class="lp-contact-art"><span class="lp-halo" aria-hidden="true"></span>${V.mascotImg('contact')}</div>
 </section>
 
 <section class="lp-sec lp-contact">

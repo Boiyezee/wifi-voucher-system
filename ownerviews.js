@@ -454,6 +454,7 @@ function signup({ plans, settings, values = {}, error, host }) {
     <p class="su-lead">Sell WiFi time with printed vouchers and mobile money, under your own name and colours.${trial ? ` <b>First ${trial} days free.</b>` : ''} <a class="su-more" href="/demo/admin/try">Try the demo →</a></p>
     <ul class="su-perks">${perks.map(([i, t, d]) => `<li><span class="su-ico" aria-hidden="true">${i}</span><div><b>${t}</b><span>${d}</span></div></li>`).join('')}</ul>
     <ol class="su-steps"><li><b>Sign up</b><span>Takes 2 minutes</span></li><li><b>We approve</b><span>Usually the same day</span></li><li><b>Start selling</b><span>Set prices, print vouchers</span></li></ol>
+    <div class="su-art">${V.mascotImg('signup', 'su-mascot')}</div>
   </aside>
   ${signupCard({ plans, settings, values, error, host })}
 </div>
@@ -462,7 +463,7 @@ ${SLUG_SCRIPT}`, { bodyClass: 'auth su', docTitle: V.BRAND, share: { title: 'Cre
 function signupDone({ c, settings, host }) {
   return layout('Thank you', `
 <div class="auth-card su-card su-done">
-  <div class="su-tick" aria-hidden="true">✓</div>
+  <div class="su-done-art">${V.mascotImg('welcome', 'su-done-mascot')}</div>
   <h1>Thanks, ${esc(c.contact_name.split(' ')[0])}!</h1>
   <p class="auth-sub">Your site <b>${esc(host)}/${esc(c.slug)}</b> has been created and is waiting for approval. We'll contact you on <b>${esc(c.phone)}</b>.</p>
   <p>Once approved, sign in at <b>${esc(host)}/${esc(c.slug)}/admin</b> with the password you chose.</p>

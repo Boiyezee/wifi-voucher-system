@@ -1597,3 +1597,14 @@ input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transit
 @media (max-width:700px){.sec-grid{grid-template-columns:1fr}}
 @media print{.sec-codes .row-btns,.topbar,.backup-nag,.sec-help,.site-foot{display:none !important}}
 .foot-legal{margin-right:.6rem}
+
+/* ---------- mascot poses ---------- */
+.lp-mascot[data-pose]:not([data-pose="logo"]){filter:drop-shadow(0 18px 26px rgba(0,0,0,.22))}
+.legal-hero{display:grid;grid-template-columns:1fr auto;align-items:end;overflow:hidden}
+.legal-art{align-self:end;height:260px;margin:-1rem 1rem -2.6rem 0}
+.legal-mascot{height:100%;width:auto;display:block;filter:drop-shadow(0 14px 20px rgba(0,0,0,.3))}
+.su-art{margin-top:1.2rem;height:280px}
+.su-mascot{height:100%;width:auto;display:block;filter:drop-shadow(0 14px 22px rgba(2,5,96,.25))}
+.su-done-art{height:200px;margin:-.5rem auto .6rem;display:flex;justify-content:center}
+.su-done-mascot{height:100%;width:auto;display:block}
+@media (max-width:860px){.legal-hero{grid-template-columns:1fr}.legal-art{height:180px;margin:0 auto -2.2rem}.su-art{display:none}}
