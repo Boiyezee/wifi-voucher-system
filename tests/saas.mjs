@@ -26,11 +26,16 @@ const mock = http.createServer((q, s) => { if (q.url.startsWith('/cbl')) { s.wri
   const failing = (body.to || []).some(t => String(t.email || t).startsWith('fail@')); s.writeHead(failing ? 400 : 201, { 'content-type': 'application/json' }); s.end(JSON.stringify(failing ? { message: 'invalid recipient' } : { messageId: 'x' })); }); }).listen(5590);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mailTo = (addr, subj) => mails.find(m => m.body.to.some(t => t.email === addr) && m.body.subject.includes(subj));
-const SU = { business: 'GreenWave WiFi', slug: 'greenwave', contact_name: 'Ama Kollie', phone: '0771234567', email: 'ama@example.com', password: 'greenpass1', password2: 'greenpass1', plan: 'basic' };
+const SU = { business: 'GreenWave WiFi', slug: 'greenwave', contact_name: 'Ama Kollie', phone: '0771234567', email: 'ama@example.com', password: 'greenpass1', password2: 'greenpass1', plan: 'basic', agree: '1' };
 
 // ---------- sign-up ----------
 let r = await req('/signup'); ok('signup page 200', r.status === 200 && r.text.includes('name="slug"'));
 r = await req('/signup', { method: 'POST', body: { ...SU, slug: 'admin' } }); ok('reserved address refused', r.status === 400 && r.text.includes('reserved'));
+r = await req('/signup', { method: 'POST', body: { ...SU, agree: '' } }); ok('must agree to terms', r.status === 400 && r.text.includes('agree to the Terms of Service'));
+r = await req('/signup'); ok('sign-up has terms checkbox + links', r.text.includes('name="agree"') && r.text.includes('href="/terms"') && r.text.includes('href="/privacy"'));
+r = await req('/terms'); ok('terms page', r.status === 200 && r.text.includes('Terms of Service') && r.text.includes('Supreme World Corporation') && r.text.includes('Plans and payment') && !r.text.includes('{brand}') && r.text.includes('0555589512') && r.text.includes('0880220132'));
+r = await req('/privacy'); ok('privacy page', r.status === 200 && r.text.includes('Privacy Policy') && r.text.includes('What we collect from WiFi customers') && !/\{(brand|company|call|whatsapp|contact)\}/.test(r.text));
+ok('business page footer links legal', (await req('/business')).text.includes('href="/privacy"'));
 r = await req('/signup', { method: 'POST', body: { ...SU, password2: 'nope' } }); ok('password mismatch refused', r.status === 400 && r.text.includes('do not match'));
 r = await req('/signup', { method: 'POST', body: { ...SU, phone: '12' } }); ok('bad phone refused', r.status === 400 && r.text.includes('mobile number'));
 r = await req('/signup', { method: 'POST', body: SU }); ok('signup works', r.status === 200 && r.text.includes('waiting for approval'));
@@ -93,6 +98,8 @@ const cid = pdb().prepare("SELECT id FROM clients WHERE slug='greenwave'").get()
   await req(`/owner/messages/${mid}/done`, { method: 'POST', j: own }); ok('mark handled', pdb().prepare('SELECT status FROM contact_messages WHERE id=?').get(mid).status === 'done');
   ok('handled filter', (await req('/owner/messages?show=new', { j: own })).text.includes('No new messages'));
   await req(`/owner/messages/${mid}/delete`, { method: 'POST', j: own }); ok('delete message', !pdb().prepare('SELECT 1 FROM contact_messages WHERE id=?').get(mid)); }
+ok('terms acceptance recorded', !!pdb().prepare("SELECT 1 FROM clients WHERE slug = 'greenwave' AND terms_at IS NOT NULL AND terms_version = '2026-12-09'").get());
+ok('owner sees terms acceptance', (await req(`/owner/clients/${cid}`, { j: own })).text.includes('Agreed to the Terms and Privacy Policy'));
 ok('client page 200', (await req(`/owner/clients/${cid}`, { j: own })).status === 200);
 ok('owner can preview a pending site', (await req('/greenwave/', { j: own })).status === 200);
 r = await req('/owner', { j: own }); ok('overview lists new sign-up with one-tap approve', r.text.includes('New sign-ups') && r.text.includes('GreenWave WiFi') && /action="\/owner\/clients\/\d+\/approve"><input type="hidden" name="plan" value="basic"><input type="hidden" name="days" value="30"><input type="hidden" name="back" value="\/owner">/.test(r.text));

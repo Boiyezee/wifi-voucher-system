@@ -180,6 +180,7 @@ function client({ c, plans, settings, stats, currency, payments, flash, pending,
 <p><a href="/owner">← All clients</a></p>
 <div class="owner-head"><h1>${esc(c.business)}</h1>${statusBadge(eff)}</div>
 <p class="muted"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(host + url)}</a> · admin at <a href="${esc(url)}admin" target="_blank" rel="noopener">${esc(host + url)}admin</a></p>
+<p class="small muted">${c.terms_at ? `Agreed to the Terms and Privacy Policy on ${fmtDate(c.terms_at)} (version of ${esc(c.terms_version || '')}).` : 'Signed up before the Terms and Privacy Policy were added.'}</p>
 ${stats ? `<div class="tiles">
   <div class="tile"><span>Sales today</span><b>${cash(currency, stats.revenueToday)}</b><small>${stats.soldToday} vouchers</small></div>
   <div class="tile"><span>Total sales</span><b>${cash(currency, stats.revenue)}</b></div>
@@ -371,6 +372,7 @@ function signupCard({ plans, settings, values = {}, error, host, from, title = '
         <div><label for="su-pw">Admin password</label><input id="su-pw" type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="8+ characters"></div>
         <div><label for="su-pw2">Repeat password</label><input id="su-pw2" type="password" name="password2" minlength="8" required autocomplete="new-password"></div>
       </div>
+      <label class="su-agree"><input type="checkbox" name="agree" value="1" required${values.agree === '1' ? ' checked' : ''}> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <button class="auth-btn">Create my site</button>
     </form>
     <p class="auth-note">We check every new site before it goes live. You pay after approval.</p>
@@ -461,6 +463,7 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
         <label><span id="rn-from-l">Paid from (number or name)</span><input name="payer_phone" required maxlength="40" placeholder="0881234567" value="${esc(c.phone || '')}"></label>
       </div>
       <button class="btn primary">I've paid, renew my site</button>
+      <p class="small muted legal-note">Payments follow our <a href="/terms#plans-and-payment" target="_blank" rel="noopener">Terms of Service</a>.</p>
     </form>
     ${hist}
     <script>(function(){ var f = document.querySelector('.renew-form'), p = document.getElementById('rn-plan'), m = document.getElementById('rn-months'), main = ${JSON.stringify(settings.currency)};

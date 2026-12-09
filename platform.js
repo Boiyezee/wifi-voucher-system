@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS email_log (
 `);
 
 // Columns added after launch: which currency and which way a client paid
-for (const sql of ["ALTER TABLE renewals ADD COLUMN currency TEXT", "ALTER TABLE renewals ADD COLUMN method TEXT", "ALTER TABLE client_payments ADD COLUMN currency TEXT"]) { try { pdb.exec(sql); } catch {} }
+for (const sql of ["ALTER TABLE clients ADD COLUMN terms_at TEXT", "ALTER TABLE clients ADD COLUMN terms_version TEXT", "ALTER TABLE renewals ADD COLUMN currency TEXT", "ALTER TABLE renewals ADD COLUMN method TEXT", "ALTER TABLE client_payments ADD COLUMN currency TEXT"]) { try { pdb.exec(sql); } catch {} }
 
 const DEFAULT_PLANS = [
   { id: 'basic', name: 'Basic', price: 1500, price_usd: 8, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
@@ -250,7 +250,7 @@ const list = () => pdb.prepare('SELECT * FROM clients WHERE slug != \'demo\' ORD
   .map(c => ({ ...c, effective: effectiveStatus(c), planName: planById(c.plan).name }));
 const pendingCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM clients WHERE status = 'pending'").get().n;
 
-function signup({ business, slug, contact_name, phone, email, password, password2, plan }) {
+function signup({ business, slug, contact_name, phone, email, password, password2, plan, agree }) {
   business = String(business || '').trim(); slug = String(slug || '').trim().toLowerCase();
   contact_name = String(contact_name || '').trim(); email = String(email || '').trim();
   if (business.length < 2 || business.length > 40) throw new Error('Business name must be 2–40 characters.');
@@ -262,8 +262,10 @@ function signup({ business, slug, contact_name, phone, email, password, password
   if (String(password || '').length < 8) throw new Error('Choose a password of at least 8 characters.');
   if (password !== password2) throw new Error('The two passwords do not match.');
   if (!plans().some(p => p.id === plan)) throw new Error('Please choose a plan.');
-  pdb.prepare(`INSERT INTO clients (slug, business, contact_name, phone, email, pw_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(slug, business, contact_name, phone, email || null, hashPassword(password), plan, nowIso());
+  if (agree !== '1') throw new Error('Please tick the box to agree to the Terms of Service and Privacy Policy.');
+  // remember when they agreed, and to which version
+  pdb.prepare(`INSERT INTO clients (slug, business, contact_name, phone, email, pw_hash, plan, created_at, terms_at, terms_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(slug, business, contact_name, phone, email || null, hashPassword(password), plan, nowIso(), nowIso(), require('./legal').UPDATED);
   return get(slug);
 }
 

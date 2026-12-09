@@ -191,7 +191,7 @@ ${admin && !topbar ? renewBanner() : ''}
 ${flash ? `<div class="flash ${esc(flash.type)}">${esc(flash.msg)}</div>` : ''}
 ${body}
 </main>
-<footer class="site-foot">© ${new Date().getFullYear()} Supreme World Corporation. All rights reserved.${!admin && tenant.ctx().main && !/\b(lp|su)\b/.test(bodyClass || '') ? ' <a href="/business">Run a hotspot? Get your own voucher site</a>' : ''}</footer>
+<footer class="site-foot">© ${new Date().getFullYear()} Supreme World Corporation. All rights reserved. <span class="foot-legal"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></span>${!admin && tenant.ctx().main && !/\b(lp|su)\b/.test(bodyClass || '') ? ' <a href="/business">Run a hotspot? Get your own voucher site</a>' : ''}</footer>
 <div class="busy" hidden><div class="busy-ring"></div></div>
 ${!admin && bodyClass !== 'auth' && bodyClass !== 'lp' ? ANN_SCRIPT : ''}
 <script>

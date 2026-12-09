@@ -1550,3 +1550,29 @@ li.next .setup-tick{border-color:#ffcc00}
 .gw-pwshow code{background:#fff8d6;border-radius:8px;padding:.15rem .4rem}
 input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transition:box-shadow .3s}
 @media (max-width:560px){.cp-row{grid-template-columns:1fr auto}.cp-row > span{grid-column:1 / -1}.cp-row > b{grid-column:1 / -1}}
+
+/* ---------- Terms / Privacy ---------- */
+.legal-hero{padding-bottom:1.5rem}
+.legal-hero .lp-sub a{color:inherit;font-weight:700}
+.legal-wrap{max-width:1100px;margin:0 auto 4rem;padding:0 1.25rem;display:grid;grid-template-columns:260px minmax(0,1fr);gap:2.5rem;align-items:start}
+.legal-toc{position:sticky;top:96px;background:#fff;border-radius:20px;padding:1.1rem 1.2rem;box-shadow:0 4px 20px rgba(2,5,96,.06);font-size:.9rem}
+.legal-toc b{display:block;margin-bottom:.5rem;color:#020560}
+.legal-toc ol{margin:0;padding-left:1.2rem;display:grid;gap:.35rem}
+.legal-toc a{color:#3b3f63;text-decoration:none}.legal-toc a:hover{color:#020560;text-decoration:underline}
+.legal-doc{background:#fff;border-radius:24px;padding:2rem 2.2rem;box-shadow:0 4px 20px rgba(2,5,96,.06);line-height:1.65;color:#2b2f4f}
+.legal-doc section{scroll-margin-top:96px}
+.legal-doc section + section{margin-top:1.8rem;padding-top:1.6rem;border-top:1px solid #eceef7}
+.legal-doc h2{font-size:1.3rem;color:#020560;margin:0 0 .6rem}
+.legal-doc p{margin:.4rem 0}
+.legal-doc ul{margin:.4rem 0;padding-left:1.3rem;display:grid;gap:.4rem}
+.legal-doc a{color:#020560;font-weight:600}
+@media (max-width:860px){.legal-wrap{grid-template-columns:1fr}.legal-toc{position:static}.legal-doc{padding:1.4rem 1.2rem}}
+.su-agree{display:flex !important;flex-direction:row !important;align-items:flex-start;gap:.6rem;font-size:.9rem;margin:.4rem 0 .9rem;cursor:pointer}
+.su-agree input{width:20px !important;height:20px;flex:0 0 auto;margin:.1rem 0 0;accent-color:#020560}
+.su-agree a{font-weight:700}
+.v-legal{font-size:.78rem;opacity:.85;text-align:center;margin:.7rem 0 0}.v-legal a{color:inherit;text-decoration:underline}
+.foot-legal a{color:inherit}
+.legal-note{margin:.2rem 0 0}
+.su-agree a{color:inherit !important;text-decoration:underline}
+.lp .su-agree a,.auth-card .su-agree a{color:#ffcc00 !important}
+.legal-wrap{margin-top:1.6rem}

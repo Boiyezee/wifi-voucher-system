@@ -888,6 +888,9 @@ route('GET', '/business/signin', (req, res, { query }) => {
     signinError: site ? `We couldn't find a site called "${site}". Check the spelling, or create a new site below.` : 'Type your site name.' }));
 }, { mainOnly: true });
 // Public contact page: messages land in the Control Panel inbox
+// Terms of Service and Privacy Policy (one copy, for Blue Hub and every client site)
+route('GET', '/terms', (req, res) => send(res, 200, LV.legal({ kind: 'terms', settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
+route('GET', '/privacy', (req, res) => send(res, 200, LV.legal({ kind: 'privacy', settings: platform.settings(), host: hostLabel(req) })), { mainOnly: true });
 route('GET', '/contact', (req, res, { query }) => send(res, 200, LV.contact({ settings: platform.settings(), topics: platform.TOPICS, sent: query.sent === '1' })), { mainOnly: true });
 route('POST', '/contact', async (req, res) => {
   const b = await readBody(req);

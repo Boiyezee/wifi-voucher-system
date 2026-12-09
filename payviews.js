@@ -56,6 +56,7 @@ function buyPage({ plans, settings, error, values = {} }) {
       <small>The number you will send the money from.</small>
     </label>
     <button class="v-btn">CONTINUE</button>
+    <p class="v-legal">By continuing you agree to the <a href="/terms#if-you-buy-wifi-from-a-business-that-uses-blue-hub" target="_blank" rel="noopener">WiFi terms</a> and <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
     <a class="v-link" href="/">Back to sign in</a>
   </form>
 </div>`, { bodyClass: 'voucher' });

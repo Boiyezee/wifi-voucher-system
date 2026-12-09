@@ -285,7 +285,7 @@ resp = await radiusSend(RPORT, accessRequest({ user: c, password: c, mac: 'AA-BB
 
 // ---------- client site: own RADIUS identity ----------
 const own = jar(); await req('/owner/login', { method: 'POST', body: { username: 'boss', password: 'ownerpw' }, j: own });
-await req('/signup', { method: 'POST', body: { business: 'Net Cafe', slug: 'netcafe', contact_name: 'Nat', phone: '0775550001', password: 'cafepass1', password2: 'cafepass1', plan: 'pro' } });
+await req('/signup', { method: 'POST', body: { business: 'Net Cafe', slug: 'netcafe', contact_name: 'Nat', phone: '0775550001', password: 'cafepass1', password2: 'cafepass1', plan: 'pro', agree: '1' } });
 const pdb = new DatabaseSync(path.join(DIR, 'platform.db')); await req(`/owner/clients/${pdb.prepare("SELECT id FROM clients WHERE slug='netcafe'").get().id}/approve`, { method: 'POST', body: { plan: 'pro', days: '30' }, j: own });
 const nj = jar(); await req('/netcafe/admin/login', { method: 'POST', body: { password: 'cafepass1' }, j: nj });
 r = await req('/netcafe/admin/router/new', { method: 'POST', body: { name: 'Cafe AP', type: 'radius' }, j: nj }); ok('client adds a router', r.loc && r.loc.startsWith('/netcafe/admin/router/'));

@@ -34,6 +34,7 @@ function lpFoot(settings, home) {
   <div class="lp-foot-brand"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34"><b>${esc(V.BRAND)}</b><p>WiFi voucher sites for hotspots, shops, guesthouses and campuses.</p></div>
   <div><h4>Product</h4><a href="${home}#features">Features</a><a href="${home}#routers">Routers</a><a href="${home}#pricing">Pricing</a></div>
   <div><h4>Get started</h4><a href="${home}#start">Create your site</a><a href="${home}#signin">Sign in</a><a href="${home}#faq">FAQ</a></div>
+  <div><h4>Legal</h4><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a></div>
   <div><h4>Contact</h4><a href="/contact">Contact us</a>${settings.contact_local ? `<a href="${V.telHref(settings.contact_local)}">${esc(settings.contact_local)}</a>` : ''}${wa ? `<a href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}<a href="/">${esc(V.BRAND)} WiFi</a></div>
 </footer>`;
 }
@@ -243,6 +244,26 @@ ${OV.SLUG_SCRIPT}
 }
 
 // ---------- contact page (/contact) ----------
+// Terms of Service / Privacy Policy
+function legal({ kind, settings, host }) {
+  const L = require('./legal'), doc = kind === 'terms' ? L.TERMS : L.PRIVACY, title = kind === 'terms' ? 'Terms of Service' : 'Privacy Policy';
+  const wa = settings.contact_intl ? '0' + String(settings.contact_intl).replace(/^231/, '') : '';
+  const fill = t => esc(t).replace(/\{(company|brand|call|whatsapp|contact)\}/g, (m, k) => ({ company: 'Supreme World Corporation', brand: esc(V.BRAND), call: esc(settings.contact_local || ''), whatsapp: esc(wa), contact: `<a href="/contact">${esc(host)}/contact</a>` })[k]);
+  const slug = h => h.toLowerCase().replace(/\{brand\}/g, 'blue-hub').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const updated = new Date(L.UPDATED + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return layout(title, `
+${lpNav('/business', '')}
+<section class="lp-hero lp-hero-slim legal-hero"><div class="lp-hero-copy">
+  <p class="lp-kicker">Legal</p><h1>${title}</h1>
+  <p class="lp-sub">Last updated ${updated}. Written in plain language. ${kind === 'terms' ? 'Please also read our <a href="/privacy">Privacy Policy</a>.' : 'Please also read our <a href="/terms">Terms of Service</a>.'}</p>
+</div></section>
+<div class="legal-wrap">
+  <nav class="legal-toc" aria-label="On this page"><b>On this page</b><ol>${doc.map(([h]) => `<li><a href="#${slug(h)}">${fill(h)}</a></li>`).join('')}</ol></nav>
+  <article class="legal-doc">${doc.map(([h, ...blocks]) => `<section id="${slug(h)}"><h2>${fill(h)}</h2>${blocks.map(b => Array.isArray(b) ? `<ul>${b.map(x => `<li>${fill(x)}</li>`).join('')}</ul>` : `<p>${fill(b)}</p>`).join('')}</section>`).join('')}</article>
+</div>
+${lpFoot(settings, '/business')}`, { bodyClass: 'lp legal', docTitle: V.BRAND, share: { title: `${title} · ${V.BRAND}`, description: `${title} for ${V.BRAND} WiFi voucher sites, in plain language.`, image: V.SHARE_IMG(), wide: true } });
+}
+
 function contact({ settings, topics, values = {}, error, sent }) {
   const v = k => esc(values[k] || '');
   const wa = waHref(settings, 'Hello, I have a question about Blue Hub voucher sites.');
@@ -302,4 +323,4 @@ ${lpNav('/business', 'Contact')}
 ${lpFoot(settings, '/business')}`, { bodyClass: 'lp', docTitle: V.BRAND, share: { title: 'Contact Blue Hub', description: 'Questions about WiFi voucher sites, plans or routers? Call, WhatsApp or send us a message.', image: V.SHARE_IMG(), wide: true } });
 }
 
-module.exports = { landing, contact, ROUTERS };
+module.exports = { legal, landing, contact, ROUTERS };
