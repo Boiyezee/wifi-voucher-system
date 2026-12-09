@@ -1608,3 +1608,8 @@ input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transit
 .su-done-art{height:200px;margin:-.5rem auto .6rem;display:flex;justify-content:center}
 .su-done-mascot{height:100%;width:auto;display:block}
 @media (max-width:860px){.legal-hero{grid-template-columns:1fr}.legal-art{height:180px;margin:0 auto -2.2rem}.su-art{display:none}}
+/* yellow circle behind the suit mascot on Terms / Privacy */
+.legal-art{position:relative;display:flex;justify-content:center}
+.legal-art::before{content:"";position:absolute;width:230px;height:230px;border-radius:50%;background:#ffcc00;left:50%;bottom:12px;transform:translateX(-50%);z-index:0}
+.legal-mascot{position:relative;z-index:1}
+@media (max-width:860px){.legal-art::before{width:160px;height:160px;bottom:8px}}
