@@ -1576,3 +1576,24 @@ input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transit
 .su-agree a{color:inherit !important;text-decoration:underline}
 .lp .su-agree a,.auth-card .su-agree a{color:#ffcc00 !important}
 .legal-wrap{margin-top:1.6rem}
+
+/* ---------- owner 2-step sign-in ---------- */
+.code-input{font-size:1.4rem !important;letter-spacing:.25em;text-align:center;font-variant-numeric:tabular-nums}
+.sec-state{display:flex;align-items:center;gap:.8rem;border-radius:18px;padding:.9rem 1rem;margin-bottom:1rem}
+.sec-state b{display:block}.sec-state small{color:var(--muted)}
+.sec-state.on{background:#effaf3;border:1.5px solid #86d3a1}.sec-state.off{background:#fff8e6;border:1.5px solid #f5d27a}
+.sec-dot{width:14px;height:14px;border-radius:50%;flex:0 0 auto}
+.sec-state.on .sec-dot{background:#16a34a;box-shadow:0 0 0 5px rgba(22,163,74,.18)}.sec-state.off .sec-dot{background:#f59e0b;box-shadow:0 0 0 5px rgba(245,158,11,.2)}
+.sec-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem;margin-top:1rem}
+.sec-grid h3{margin:0 0 .2rem}
+.sec-form{display:flex;flex-direction:column;gap:.6rem;max-width:320px;margin-top:.5rem}
+.sec-qr{width:220px;height:220px;background:#fff;border-radius:16px;padding:10px;box-shadow:0 2px 12px rgba(2,5,96,.1);margin:.6rem 0}
+.sec-qr svg{width:100%;height:100%;display:block}
+.sec-key{font-size:1rem;letter-spacing:.08em;word-break:break-all;background:#fff8d6;padding:.3rem .5rem;border-radius:8px}
+.code-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1.5rem;padding-left:1.6rem;margin:1rem 0}
+.code-list code{font-size:1.15rem;letter-spacing:.08em}
+.sec-help{margin-top:1.2rem}
+.sec-nudge{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;background:#eef0ff;color:#020560;border-radius:18px;padding:.8rem 1rem;margin-bottom:1.2rem}
+@media (max-width:700px){.sec-grid{grid-template-columns:1fr}}
+@media print{.sec-codes .row-btns,.topbar,.backup-nag,.sec-help,.site-foot{display:none !important}}
+.foot-legal{margin-right:.6rem}

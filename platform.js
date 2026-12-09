@@ -375,6 +375,11 @@ function resolveReset(id, action) {
   pdb.prepare('UPDATE pw_requests SET status = ? WHERE id = ?').run(action === 'reset' ? 'done' : 'dismissed', r.id);
   return { client: getById(r.client_id), temp };
 }
+// ---------- owner 2-step sign-in ----------
+// Kept in one setting: { on, secret (encrypted), pending (encrypted, while setting up), backup: [sha256…], ver, last }
+function ownerSec() { try { return { on: false, backup: [], ver: 0, last: -1, ...JSON.parse(getS('owner_2fa') || '{}') }; } catch { return { on: false, backup: [], ver: 0, last: -1 }; } }
+const setOwnerSec = patch => { const v = { ...ownerSec(), ...patch }; setS('owner_2fa', JSON.stringify(v)); return v; };
+
 // Backups: when you last downloaded one
 const noteBackup = () => setS('last_backup_at', nowIso());
 const backupDue = () => { if (String(process.env.DB_PATH || '').startsWith('/var/data') || process.env.BACKUP_REMINDER === 'off') return false;
@@ -398,6 +403,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { ownerSec, setOwnerSec, requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

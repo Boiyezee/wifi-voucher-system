@@ -20,7 +20,7 @@ const waLink = (intl, text) => `https://wa.me/${esc(intl)}?text=${encodeURICompo
 const ICON_WA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 
 function topbar(title, pending) {
-  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/messages', 'Messages'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings'], ['/owner/backup', 'Backup']];
+  const items = [['/owner', 'Overview'], ['/owner/sites', 'Sites'], ['/owner/messages', 'Messages'], ['/owner/activity', 'Activity'], ['/owner/billing', 'Billing'], ['/owner/plans', 'Plans & settings'], ['/owner/backup', 'Backup'], ['/owner/security', 'Security']];
   let unread = 0, toConfirm = 0; try { const pf = require('./platform'); unread = pf.newMessageCount(); toConfirm = pf.pendingRenewalCount(); } catch {}
   return `<header class="topbar"><a class="logo" href="/owner"><img src="${V.brand.url('logo.png')}" alt="" width="34" height="34">${esc(V.BRAND)} <span>Control Panel</span></a>
 <nav>${items.map(([h, l]) => `<a href="${h}"${l === title ? ' aria-current="page"' : ''}>${l}${l === 'Overview' && pending ? `<span class="nav-count" aria-label="${pending} awaiting approval">${pending}</span>` : ''}${l === 'Messages' && unread ? `<span class="nav-count" aria-label="${unread} new">${unread}</span>` : ''}${l === 'Billing' && toConfirm ? `<span class="nav-count" aria-label="${toConfirm} payments to confirm">${toConfirm}</span>` : ''}</a>`).join('')}<a href="/business" target="_blank" rel="noopener">Landing page ↗</a></nav>
@@ -32,6 +32,67 @@ function backupNag(title) {
   if (title === 'Backup' || title === 'Sign in') return '';
   try { if (!require('./platform').backupDue()) return ''; } catch { return ''; }
   return `<div class="backup-nag" role="note"><span><b>No backup today.</b> On the free hosting plan your data can be wiped when the server restarts. Download a backup to keep it safe.</span><a class="btn primary" href="/owner/backup/download">Download backup</a></div>`;
+}
+
+// Second step of signing in: the code from the authenticator app
+function login2({ error }) {
+  return layout('Sign in', `
+<div class="auth-card">
+  <h1>Enter your code</h1>
+  <p class="auth-sub">Open your authenticator app and type the 6-digit code for Blue Hub Control Panel.</p>
+  ${error ? `<div class="auth-error">${esc(error)}</div>` : ''}
+  <form method="post" action="/owner/login/code">
+    <label for="code">Code</label>
+    <input id="code" name="code" required autofocus autocomplete="one-time-code" inputmode="numeric" maxlength="12" placeholder="123 456" class="code-input">
+    <label class="su-agree"><input type="checkbox" name="remember" value="1"> <span>Remember this device for 30 days</span></label>
+    <button class="auth-btn">Sign in</button>
+  </form>
+  <p class="auth-note">Lost your phone? Type one of your backup codes (like <code>k7mq-2xpd</code>) in the box instead.<br><a href="/owner/login">← Start again</a></p>
+</div>`, { bodyClass: 'auth' });
+}
+function security({ sec, setup, codes, flash, pending, trusted, keySource }) {
+  const left = (sec.backup || []).length;
+  const codeForm = (action, label, btn, cls = 'btn primary') => `<form method="post" action="/owner/security/${action}" class="sec-form"><label>${label}<input name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="12" placeholder="123 456" class="code-input"></label><button class="${cls}">${btn}</button></form>`;
+  let main;
+  if (codes) main = `<section class="card sec-codes">
+    <h2>Your backup codes</h2>
+    <p>If you lose your phone, each of these codes lets you sign in <b>once</b>. Keep them somewhere safe, away from your phone: print them, or write them down. They are only shown now.</p>
+    <ol class="code-list">${codes.map(c => `<li><code>${esc(c)}</code></li>`).join('')}</ol>
+    <div class="row-btns"><button type="button" class="btn" id="cp-codes">Copy</button><button type="button" class="btn" onclick="print()">Print</button><a class="btn primary" href="/owner/security">I've saved them</a></div>
+    <script>document.getElementById('cp-codes').addEventListener('click', function(e){ var t = ${JSON.stringify(codes.join('\n'))}; if (navigator.clipboard) navigator.clipboard.writeText('Blue Hub Control Panel backup codes\n' + t); e.target.textContent = 'Copied ✓'; });</script>
+  </section>`;
+  else if (sec.on) main = `<section class="card">
+    <div class="sec-state on"><span class="sec-dot" aria-hidden="true"></span><div><b>2-step sign-in is on</b><small>Signing in needs your password and a code from your authenticator app.</small></div></div>
+    ${sec.note ? `<p class="gw-warn">A backup code was used to sign in on ${fmtDate(sec.note)}. ${left} backup code${left === 1 ? '' : 's'} left${left <= 3 ? ', so make new ones below' : ''}. If it wasn't you, change your password on the server now.</p>` : `<p class="small muted">${left} backup code${left === 1 ? '' : 's'} left.</p>`}
+    <div class="sec-grid">
+      <div><h3>New backup codes</h3><p class="small muted">Makes 8 new codes. The old ones stop working.</p>${codeForm('backup', 'Code from your app', 'Make new backup codes')}</div>
+      <div><h3>Turn off</h3><p class="small muted">Only your password will protect the Control Panel.</p>${codeForm('off', 'Code from your app or a backup code', 'Turn off 2-step sign-in', 'btn reject')}</div>
+    </div>
+    ${trusted ? `<form method="post" action="/owner/security/forget" class="row-btns"><button class="btn">Stop remembering this device</button></form>` : ''}
+  </section>`;
+  else if (setup) main = `<section class="card">
+    <h2>Set up 2-step sign-in</h2>
+    <ol class="wiz">
+      <li><b>Get an authenticator app</b><p>Install <b>Google Authenticator</b> or <b>Microsoft Authenticator</b> on your phone (free, from the Play Store or App Store). If you already have one, use it.</p></li>
+      <li><b>Scan this QR code with the app</b><p>In the app tap <b>+</b> (Add), then <b>Scan a QR code</b>.</p>
+        <div class="sec-qr">${setup.qr}</div>
+        <details><summary>Can't scan? Type this key instead</summary><p><code class="sec-key">${esc(setup.secret.match(/.{1,4}/g).join(' '))}</code></p><p class="small muted">Account: Blue Hub Control Panel · Type: time-based</p></details></li>
+      <li><b>Type the 6-digit code the app shows</b>${codeForm('confirm', 'Code', 'Turn on 2-step sign-in')}</li>
+    </ol>
+    <form method="post" action="/owner/security/cancel" class="row-btns"><button class="btn">Cancel</button></form>
+  </section>`;
+  else main = `<section class="card">
+    <div class="sec-state off"><span class="sec-dot" aria-hidden="true"></span><div><b>2-step sign-in is off</b><small>Right now only your password protects the Control Panel.</small></div></div>
+    <p>With 2-step sign-in, signing in also needs a 6-digit code from an app on your phone. Even if someone learns your password, they can't get in without your phone. You can tick "Remember this device" so your own laptop only asks once a month.</p>
+    <form method="post" action="/owner/security/start" class="row-btns"><button class="btn primary">Turn on 2-step sign-in</button></form>
+  </section>`;
+  return page('Security', `
+<h1>Security</h1>
+${main}
+<details class="card router-adv sec-help"><summary>Locked out? (lost phone and backup codes)</summary>
+  <p class="small">In Render, open the service's <b>Environment</b> settings and add <code>OWNER_2FA_RESET</code> = <code>1</code>. After it restarts, 2-step sign-in is off and you can sign in with your password. Then <b>remove that setting</b> and turn 2-step sign-in on again here.</p>
+  ${keySource === 'password' ? `<p class="small">Note: the app's secret is locked with your owner password because <code>SESSION_SECRET</code> isn't set. If you change <code>OWNER_PASSWORD</code>, set up 2-step sign-in again.</p>` : ''}
+</details>`, { flash, pending });
 }
 
 function login({ error }) {
@@ -139,6 +200,7 @@ function dashboard({ rows, income, settings, pending, expiringSoon, flash, host,
   <div class="tile"><span>Your income this month</span><b>${cashAll(income.month)}</b><small>${cashAll(income.total)} all time</small></div>
   <div class="tile"><span>WiFi sales today, all sites</span><b>${totalList.length ? totalList.map(([c, t]) => cash(c, t.today)).join('<br>') : '—'}</b><small>${totalList.reduce((a, [, t]) => a + t.n, 0)} vouchers</small></div>
 </div>
+${(() => { try { return P().ownerSec().on ? '' : '<div class="sec-nudge"><span><b>Protect your Control Panel.</b> Turn on 2-step sign-in so your password alone isn\'t enough to get in.</span><a class="btn" href="/owner/security">Set it up</a></div>'; } catch { return ''; } })()}
 ${signupsPanel(signups, settings)}
 ${resetsPanel(resets)}
 ${renewalsPanel(renewals, settings, '/owner')}
@@ -699,4 +761,4 @@ ${renewalsPanel(renewals, settings, '/owner/billing')}
 </table></div>`, { pending, flash });
 }
 
-module.exports = { resetDone, rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };
+module.exports = { login2, security, resetDone, rateNote, cashAll, priceBoth, backupPage, renewalsPanel, duePanel, reminderText, messages, signupCard, featureList, SLUG_SCRIPT, cash, sites, activity, billing, login, dashboard, client, plansPage, signup, signupDone, unavailable, account, upgrade };

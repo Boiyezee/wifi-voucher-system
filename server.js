@@ -7,6 +7,7 @@ const { URL } = require('node:url');
 const db = require('./db');
 const V = require('./views');
 const { qrSvg } = require('./qr');
+const TOTP = require('./totp');
 const loadingPage = require('./loading');
 const brand = require('./brand');
 const P = require('./payviews');
@@ -928,8 +929,88 @@ route('POST', '/owner/login', async (req, res) => {
   const userOk = crypto.timingSafeEqual(sha(String(username).trim().toLowerCase()), sha(OWNER_USERNAME));
   const passOk = crypto.timingSafeEqual(sha(password), sha(OWNER_PASSWORD));
   if (!(userOk && passOk)) { failed('owner:' + clientIp(req)); return send(res, 401, OV.login({ error: 'Wrong username or password.' })); }
-  redirect(res, '/owner', { 'Set-Cookie': `osid=${encodeURIComponent(sign('owner::' + (Date.now() + 8 * 3600e3)))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}` });
+  // 2-step sign-in: password is right, now the code from the app (unless this device is remembered)
+  if (platform.ownerSec().on && !trustedDevice(req)) return redirect(res, '/owner/login/code', { 'Set-Cookie': `o2fa=${encodeURIComponent(sign('o2fa::' + (Date.now() + 5 * 60e3)))}; Path=/owner; HttpOnly; SameSite=Strict; Max-Age=300${secure}` });
+  redirect(res, '/owner', { 'Set-Cookie': ownerSession() });
 }, { mainOnly: true });
+const ownerSession = () => `osid=${encodeURIComponent(sign('owner::' + (Date.now() + 8 * 3600e3)))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secure}`;
+
+// ---------- 2-step sign-in for the owner (authenticator app) ----------
+// The app's secret is stored encrypted with a key from SESSION_SECRET (or, if that isn't set, the owner password), so it survives restarts.
+const K2FA = crypto.createHash('sha256').update('owner-2fa:' + (process.env.SESSION_SECRET || OWNER_PASSWORD)).digest();
+const enc2 = v => { const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', K2FA, iv); const e = Buffer.concat([c.update(v, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), e]).toString('base64'); };
+const dec2 = v => { try { const b = Buffer.from(String(v || ''), 'base64'), d = crypto.createDecipheriv('aes-256-gcm', K2FA, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch { return null; } };
+const pending2fa = req => { const v = unsign(cookies(req).o2fa); return !!v && v.startsWith('o2fa::') && Number(v.slice(6)) > Date.now(); };
+// "Remember this device for 30 days": tied to the current setup, so turning 2-step off and on again forgets all devices
+function trustedDevice(req) { const v = unsign(cookies(req).otd) || ''; const [k, ver, exp] = v.split('::'); return k === 'otd' && Number(ver) === platform.ownerSec().ver && Number(exp) > Date.now(); }
+const trustCookie = () => `otd=${encodeURIComponent(sign(`otd::${platform.ownerSec().ver}::${Date.now() + 30 * 86400e3}`))}; Path=/owner; HttpOnly; SameSite=Strict; Max-Age=${30 * 86400}${secure}`;
+// Checks a code from the app, or a backup code (used once). Returns 'app', 'backup' or null.
+function check2fa(code) {
+  const sec = platform.ownerSec(), raw = String(code || '').trim();
+  if (/^\d[\d\s]{4,8}$/.test(raw)) {
+    const secret = dec2(sec.secret); if (!secret) throw new Error("2-step sign-in can't be checked on this server. See the help below.");
+    const st = TOTP.verify(secret, raw, { lastStep: sec.last }); if (st == null) return null;
+    platform.setOwnerSec({ last: st }); return 'app';
+  }
+  const h = TOTP.hashCode(raw), i = (sec.backup || []).indexOf(h);
+  if (i < 0) return null;
+  platform.setOwnerSec({ backup: sec.backup.filter((_, j) => j !== i) }); return 'backup';
+}
+// Emergency switch: set OWNER_2FA_RESET=1 on the server to turn 2-step sign-in off (then remove it again)
+if (process.env.OWNER_2FA_RESET === '1' && platform.ownerSec().on) { platform.setOwnerSec({ on: false, secret: null, pending: null, backup: [], ver: platform.ownerSec().ver + 1 }); console.log('OWNER_2FA_RESET: 2-step sign-in turned off'); }
+
+route('GET', '/owner/login/code', (req, res) => pending2fa(req) && platform.ownerSec().on ? send(res, 200, OV.login2({})) : redirect(res, '/owner/login'), { mainOnly: true });
+route('POST', '/owner/login/code', async (req, res) => {
+  if (!pending2fa(req) || !platform.ownerSec().on) return redirect(res, '/owner/login');
+  const b = await readBody(req), ip = clientIp(req);
+  if (limited('owner2fa:' + ip, 6)) return send(res, 429, OV.login2({ error: 'Too many wrong codes. Wait 10 minutes, then sign in again.' }));
+  let how; try { how = check2fa(b.code); } catch (e) { return send(res, 500, OV.login2({ error: e.message })); }
+  if (!how) { failed('owner2fa:' + ip); return send(res, 401, OV.login2({ error: 'That code is not right. Check the newest code in your app and try again.' })); }
+  const ck = [ownerSession(), 'o2fa=; Path=/owner; Max-Age=0']; if (b.remember === '1') ck.push(trustCookie());
+  // after a backup code, go to Security so they see how many are left (and can make new ones)
+  if (how === 'backup') platform.setOwnerSec({ note: new Date().toISOString() });
+  redirect(res, how === 'backup' ? '/owner/security' : '/owner', { 'Set-Cookie': ck });
+}, { mainOnly: true });
+
+route('GET', '/owner/security', (req, res) => {
+  const sec = platform.ownerSec(); let setup = null;
+  if (!sec.on && sec.pending) { const secret = dec2(sec.pending); if (secret) { const u = TOTP.uri(secret, OWNER_USERNAME, 'Blue Hub Control Panel'); setup = { secret, qr: qrSvg(u, { logo: false }) }; } }
+  send(res, 200, OV.security({ sec, setup, flash: ownerFlash(req, res), pending: platform.pendingCount(), trusted: trustedDevice(req), keySource: process.env.SESSION_SECRET ? 'session' : 'password' }), undefined, { 'Cache-Control': 'no-store' });
+}, O);
+route('POST', '/owner/security/:action', async (req, res, { params }) => {
+  const b = await readBody(req), sec = platform.ownerSec();
+  const back = (t, m) => redirect(res, '/owner/security', flashCookie(t, m));
+  const showCodes = (codes, msg) => send(res, 200, OV.security({ sec: platform.ownerSec(), codes, flash: { type: 'ok', msg }, pending: platform.pendingCount() }), undefined, { 'Cache-Control': 'no-store' });
+  switch (params.action) {
+    case 'start': if (sec.on) return back('error', '2-step sign-in is already on.');
+      platform.setOwnerSec({ pending: enc2(TOTP.newSecret()) }); return back('ok', 'Scan the QR code with your authenticator app.');
+    case 'cancel': platform.setOwnerSec({ pending: null }); return back('ok', 'Set-up cancelled.');
+    case 'confirm': {
+      const secret = dec2(sec.pending); if (sec.on || !secret) return back('error', 'Start the set-up again.');
+      const st = TOTP.verify(secret, b.code); if (st == null) return back('error', "That code didn't match. Make sure you scanned this QR code, then type the newest code from the app.");
+      const codes = TOTP.backupCodes();
+      platform.setOwnerSec({ on: true, secret: sec.pending, pending: null, last: st, backup: codes.map(TOTP.hashCode), ver: sec.ver + 1, note: null });
+      act(req, 'Turned on 2-step sign-in');
+      return showCodes(codes, '2-step sign-in is on. Save your backup codes now.');
+    }
+    case 'backup': {
+      if (!sec.on) return back('error', 'Turn on 2-step sign-in first.');
+      let ok; try { ok = check2fa(b.code) === 'app'; } catch (e) { return back('error', e.message); }
+      if (!ok) return back('error', 'Enter the current code from your app to make new backup codes.');
+      const codes = TOTP.backupCodes(); platform.setOwnerSec({ backup: codes.map(TOTP.hashCode), note: null });
+      return showCodes(codes, 'New backup codes made. The old ones no longer work.');
+    }
+    case 'off': {
+      if (!sec.on) return back('error', '2-step sign-in is already off.');
+      let ok; try { ok = !!check2fa(b.code); } catch (e) { ok = false; }
+      if (!ok) return back('error', 'Enter a code from your app (or a backup code) to turn it off.');
+      platform.setOwnerSec({ on: false, secret: null, pending: null, backup: [], ver: sec.ver + 1, note: null }); act(req, 'Turned off 2-step sign-in');
+      return back('ok', '2-step sign-in is off. Only your password protects the Control Panel now.');
+    }
+    case 'forget': return redirect(res, '/owner/security', { 'Set-Cookie': ['otd=; Path=/owner; Max-Age=0', ...[].concat(flashCookie('ok', 'This device will ask for a code next time.')['Set-Cookie'])] });
+  }
+  back('error', 'Unknown action.');
+}, O);
 route('POST', '/owner/logout', (req, res) => redirect(res, '/owner/login', { 'Set-Cookie': 'osid=; Path=/; Max-Age=0' }), { mainOnly: true });
 route('GET', '/owner', (req, res) => {
   const clients = platform.list();

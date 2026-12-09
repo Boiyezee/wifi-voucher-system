@@ -2,6 +2,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const TOTP = createRequire(import.meta.url)('../totp.js');
 const B = process.argv[2], DBP = process.argv[3], DIR = path.dirname(DBP);
 let pass = 0, fail = 0; const fails = [];
 const ok = (name, cond, extra = '') => { if (cond) pass++; else { fail++; fails.push(name + (extra ? ' — ' + extra : '')); } };
@@ -372,6 +374,43 @@ r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm:
 r = await req(`/owner/clients/${cid}/delete`, { method: 'POST', body: { confirm: 'greenwave' }, j: own });
 ok('delete works', r.loc === '/owner' && (await req('/greenwave/')).status === 404 && !fs.existsSync(path.join(DIR, 'tenants', 'greenwave.db')));
 ok('Blue Hub untouched', (await req('/')).text.includes('Blue Hub') && (await req('/static/style.css')).text.includes('#020560'));
+
+// ---- owner 2-step sign-in ----
+{ const ownLogin = async (j, pw = 'ownerpw') => req('/owner/login', { method: 'POST', body: { username: 'Boss', password: pw }, j });
+  r = await req('/owner', { j: own }); ok('overview nudges to turn on 2-step', r.text.includes('Protect your Control Panel'));
+  r = await req('/owner/security', { j: own }); ok('security page: off', r.text.includes('2-step sign-in is off') && r.h.get('cache-control') === 'no-store');
+  ok('security needs owner', (await req('/owner/security')).loc === '/owner/login');
+  await req('/owner/security/start', { method: 'POST', j: own });
+  r = await req('/owner/security', { j: own });
+  const secret = ((r.text.match(/class="sec-key">([A-Z2-7 ]+)</) || [])[1] || '').replace(/ /g, '');
+  ok('setup shows QR + key', r.text.includes('<svg') && secret.length === 32);
+  r = await req('/owner/security/confirm', { method: 'POST', body: { code: '000000' }, j: own }); ok('wrong setup code refused', flash(r).includes("didn't match"));
+  const step0 = TOTP.stepNow();
+  r = await req('/owner/security/confirm', { method: 'POST', body: { code: TOTP.codeAt(secret, step0) }, j: own });
+  const codes = [...r.text.matchAll(/<li><code>([a-z0-9]{4}-[a-z0-9]{4})<\/code><\/li>/g)].map(m => m[1]);
+  ok('turned on: 8 backup codes shown once', r.text.includes('Your backup codes') && codes.length === 8 && r.h.get('cache-control') === 'no-store');
+  ok('backup codes stored hashed only', !JSON.stringify(pdb().prepare("SELECT value FROM psettings WHERE key='owner_2fa'").get()).includes(codes[0]) && !pdb().prepare("SELECT value FROM psettings WHERE key='owner_2fa'").get().value.includes(secret));
+  ok('nudge gone once on', !(await req('/owner', { j: own })).text.includes('Protect your Control Panel'));
+  // sign in again: password, then code
+  let j2 = jar(); r = await ownLogin(j2); ok('password ok → asks for code, no session yet', r.loc === '/owner/login/code' && !j2.c.osid);
+  ok('code page', (await req('/owner/login/code', { j: j2 })).text.includes('Enter your code'));
+  ok('no code page without password step', (await req('/owner/login/code', { j: jar() })).loc === '/owner/login');
+  r = await req('/owner/login/code', { method: 'POST', body: { code: '123456' }, j: j2 }); ok('wrong code refused', r.status === 401 && !j2.c.osid);
+  r = await req('/owner/login/code', { method: 'POST', body: { code: TOTP.codeAt(secret, step0) }, j: j2 }); ok('same code cannot be used twice', r.status === 401);
+  const step1 = step0 + 1; // next 30-second code (accepted: 30 s drift allowed)
+  r = await req('/owner/login/code', { method: 'POST', body: { code: TOTP.codeAt(secret, step1), remember: '1' }, j: j2 });
+  ok('right code signs in + remembers device', r.loc === '/owner' && !!j2.c.osid && !!j2.c.otd);
+  delete j2.c.osid; r = await ownLogin(j2); ok('remembered device skips the code', r.loc === '/owner' && !!j2.c.osid);
+  // backup code
+  let j3 = jar(); await ownLogin(j3);
+  r = await req('/owner/login/code', { method: 'POST', body: { code: codes[0].toUpperCase() }, j: j3 }); ok('backup code signs in → Security page', r.loc === '/owner/security' && !!j3.c.osid);
+  ok('security shows backup code was used, 7 left', (await req('/owner/security', { j: j3 })).text.includes('7 backup codes left'));
+  let j4 = jar(); await ownLogin(j4); r = await req('/owner/login/code', { method: 'POST', body: { code: codes[0] }, j: j4 }); ok('backup code works only once', r.status === 401);
+  ok('wrong password still refused before any code', (await ownLogin(jar(), 'nope')).status === 401);
+  // turn off
+  r = await req('/owner/security/off', { method: 'POST', body: { code: '111111' }, j: own }); ok('turning off needs a code', flash(r).includes('Enter a code'));
+  r = await req('/owner/security/off', { method: 'POST', body: { code: codes[1] }, j: own }); ok('turned off with a backup code', flash(r).includes('is off'));
+  delete j2.c.osid; r = await ownLogin(j2); ok('after turning off: password alone signs in', r.loc === '/owner'); }
 
 mock.close();
 console.log(`\n${pass} passed, ${fail} failed`); if (fails.length) console.log('FAILED:\n - ' + fails.join('\n - '));
