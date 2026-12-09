@@ -778,7 +778,19 @@ function syncStatus(r) {
   return { state: mins <= 3 ? 'ok' : 'down', ago, online: info.online || 0, codes,
     text: mins <= 3 ? `Connected. Last contact ${ago}.` : `No contact since ${ago}. Check the router is switched on and online.` };
 }
-route('GET', '/admin/router/:rid/status.json', (req, res, { params }) => { const r = routerRow(res, params.rid); if (!r) return; json(res, 200, syncStatus(r)); }, A);
+// Controllers we call (Omada, UniFi): judged by the last thing that happened
+const GUIDED = ['omada', 'unifi'];
+function apiStatus(r) {
+  const ev = String(r.last_event || ''), at = r.last_seen_at ? Date.parse(r.last_seen_at) : 0;
+  const mins = at ? (Date.now() - at) / 60e3 : 0, ago = mins < 1 ? 'less than a minute ago' : mins < 90 ? Math.round(mins) + ' min ago' : mins < 2880 ? Math.round(mins / 60) + ' h ago' : Math.round(mins / 1440) + ' days ago';
+  if (!at || !ev) return { state: 'wait', label: 'Not tested yet', text: 'Save the details, then press "Test connection".' };
+  if (/^Hand-off failed|failed/i.test(ev)) return { state: 'down', label: 'Something went wrong', text: `${ev.replace(/^Hand-off failed: /, '')} (${ago})` };
+  if (/^Customer signed in/.test(ev)) return { state: 'ok', label: 'Working', text: `Last customer let in ${ago}.` };
+  return { state: 'ok', label: 'Connected to the controller', text: `Test passed ${ago}. Now connect a phone to the WiFi and try a code.` };
+}
+route('GET', '/admin/router/:rid/status.json', (req, res, { params }) => { const r = routerRow(res, params.rid); if (!r) return;
+  if (GUIDED.includes(r.type)) return json(res, 200, apiStatus(r));
+  const st = syncStatus(r); json(res, 200, { ...st, label: st.state === 'ok' ? `Connected · ${st.codes} code${st.codes === 1 ? '' : 's'} on the router · ${st.online} online` : st.state === 'down' ? 'Not in touch' : 'Waiting for the router' }); }, A);
 route('GET', '/admin/router/:rid', (req, res, { params, query }) => {
   const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const cfg = routerCfg(r);
   let wizard = null;
@@ -789,8 +801,10 @@ route('GET', '/admin/router/:rid', (req, res, { params, query }) => {
     try { script = mikrotik.setupScript({ name: r.name, apiBase: syncApiBase(req, r), host: hostLabel(req).replace(/:\d+$/, ''), ...opts }); } catch (e) { error = e.message; }
     wizard = { opts, script, error, status: syncStatus(r) };
   }
-  send(res, 200, RV.routerEdit({ r, d, cfg, ctx: routerSetupCtx(req, r), radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
-    flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg), wizard }));
+  const ctx = routerSetupCtx(req, r);
+  const guide = GUIDED.includes(r.type) ? { brand: r.type, ctx, status: apiStatus(r), saved: Object.fromEntries(d.fields.map(f => [f.key, !!cfg[f.key]])) } : null;
+  send(res, 200, RV.routerEdit({ r, d, cfg, ctx, radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
+    flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg), wizard, guide }));
 }, A);
 route('POST', '/admin/router/:rid', async (req, res, { params }) => {
   const r = routerRow(res, params.rid); if (!r) return; const d = routers.get(r.type); const b = await readBody(req);
@@ -818,7 +832,7 @@ route('POST', '/admin/router/:rid/test', async (req, res, { params }) => {
   const back = (t, m) => redirect(res, `/admin/router/${r.id}`, flashCookie(t, m));
   if (!d.test) return back('error', 'Nothing to test for this router.');
   try { const msg = await d.test(routerCfg(r)); routerLog(req, 'Connection test passed', `${r.name}: ${msg}`); db.touchRouter(r.id, 'Connection test passed'); back('ok', msg); }
-  catch (e) { routerLog(req, 'Connection test failed', `${r.name}: ${e.message}`); back('error', `Test failed: ${e.message}`); }
+  catch (e) { routerLog(req, 'Connection test failed', `${r.name}: ${e.message}`); db.touchRouter(r.id, 'Connection test failed: ' + e.message); back('error', `Test failed: ${e.message}`); }
 }, A);
 route('POST', '/admin/router/:rid/toggle', (req, res, { params }) => {
   const r = routerRow(res, params.rid); if (!r) return; db.updateRouter(r.id, { active: r.active ? 0 : 1 }); radiusSites.at = 0;

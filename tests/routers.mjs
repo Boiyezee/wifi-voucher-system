@@ -55,7 +55,9 @@ r = await req('/admin/router/new', { method: 'POST', body: { name: '', type: 'om
 r = await req('/admin/router/new', { method: 'POST', body: { name: 'X' }, j: adm }); ok('router needs a brand', r.status === 400 && r.text.includes('Pick the router brand'));
 r = await req('/admin/router/new', { method: 'POST', body: { name: 'Main shop', location: 'Broad Street', type: 'omada' }, j: adm });
 curRid = Number((r.loc || '').split('/').pop()); ok('router added', r.loc && flash(r).includes('Main shop added'));
-r = await req(`/admin/router/${curRid}`, { j: adm }); ok('router page: Omada steps + its own sign-in address', r.text.includes('External Portal Server') && r.text.includes(`/r/${curRid}/`) && r.text.includes('Broad Street'));
+r = await req(`/admin/router/${curRid}`, { j: adm }); ok('Omada: guided setup with paste box + copy buttons', r.text.includes('Set it up, step by step') && r.text.includes('id="gw-fill"') && r.text.includes(`data-copy="https://`) && r.text.includes('Hotspot Manager') && r.text.includes('Starlink note'));
+ok('Omada: status not tested yet', r.text.includes('Not tested yet'));
+ok('router page: Omada steps + its own sign-in address', r.text.includes('External Portal Server') && r.text.includes(`/r/${curRid}/`) && r.text.includes('Broad Street'));
 r = await saveRouter({ name: 'Main shop', controller_url: 'ftp://x', controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass' }); ok('bad controller address refused', flash(r).includes('http://'));
 r = await saveRouter({ name: 'Main shop', controller_url: M, controller_id: 'cid', operator_user: 'op', operator_pass: 'oppass', time_format: 'expiry_us', notes: 'OC200 in back office' });
 ok('Omada saved', flash(r).includes('Router saved'));
@@ -66,6 +68,9 @@ r = await req(`/admin/router/${curRid}/test`, { method: 'POST', j: adm }); ok('s
 r = await req('/admin/router', { j: adm }); ok('router listed with name, brand, location, NAS-ID', r.text.includes('Main shop') && r.text.includes('TP-Link Omada') && r.text.includes(`bluehub-${curRid}`));
 r = await saveRouter({ name: 'Main shop', nas_id: 'bad id!' }); ok('bad NAS-Identifier refused', flash(r).includes('NAS-Identifier'));
 const omadaRid = curRid;
+r = await req(`/admin/router/${curRid}/status.json`, { j: adm }); { const st = JSON.parse(r.text); ok('Omada status after test: connected', st.state === 'ok' && st.label === 'Connected to the controller'); }
+r = await req(`/admin/router/${curRid}`, { j: adm }); ok('Omada: steps 1,2,5 marked done once saved + tested', (r.text.match(/badge active">Done</g) || []).length === 3);
+
 
 // ---------- Omada ----------
 const OQ = { clientMac: 'AA-BB-CC-DD-EE-01', apMac: '11-22-33-44-55-66', ssidName: 'Guest', radioId: '1', site: 'Default', redirectUrl: 'http://example.com/', t: '1' };
@@ -76,6 +81,7 @@ ok('Omada: expiry time in microseconds ~8h ahead', oa && Math.abs(oa.body.time /
 ok('Omada: voucher started and locked to the device', vrow(c).first_used_at && vrow(c).device_mac === 'AA:BB:CC:DD:EE:01');
 omadaFail = true; c = next(); r = await portalThenRedeem({ ...OQ, clientMac: 'AA-BB-CC-DD-EE-02' }, c); omadaFail = false;
 ok('Omada refuses: customer told, voucher NOT used', r.status === 502 && r.text.includes('NOT CONNECTED') && !vrow(c).first_used_at);
+{ const st = JSON.parse((await req(`/admin/router/${omadaRid}/status.json`, { j: adm })).text); ok('status turns red after a failed hand-off', st.state === 'down' && st.text.includes('client not found')); }
 ok('failure shows in router events', (await req('/admin/router', { j: adm })).text.includes('client not found'));
 c = next(); r = await portalThenRedeem({ ...OQ, clientMac: '' }, c); ok('no device address: polite error, voucher unused', !vrow(c).first_used_at);
 // router details survive the buy-with-mobile-money detour (only the code is posted later)
@@ -83,7 +89,11 @@ c = next(); r = await portalThenRedeem({ ...OQ, clientMac: '' }, c); ok('no devi
   r = await req('/redeem', { method: 'POST', body: { code: cc }, j: cj }); ok('router details remembered across pages', r.text.includes("YOU'RE ONLINE") && vrow(cc).device_mac === 'AA:BB:CC:DD:EE:03'); }
 
 // ---------- UniFi ----------
+{ c = next(); await portalThenRedeem({ ...OQ, clientMac: 'AA-BB-CC-DD-EE-04' }, c);
+  const st = JSON.parse((await req(`/admin/router/${omadaRid}/status.json`, { j: adm })).text); ok('status green "Working" after a customer gets online', st.state === 'ok' && st.label === 'Working'); }
+
 await setRouter('unifi', { controller_url: M, controller_type: 'unifios', api_key: 'KEY1', site: 'default' });
+r = await req(`/admin/router/${curRid}`, { j: adm }); ok('UniFi: guided setup, API key step, IP step', r.text.includes('Create an API key') && r.text.includes('Control Plane') && (r.text.includes('Portal server IP') || r.text.includes('Not possible yet')));
 ok('UniFi test connection', flash(await req(`/admin/router/${curRid}/test`, { method: 'POST', j: adm })).includes('Connected to UniFi'));
 c = next(); { const cj = jar(); r = await req('/guest/s/default/?' + new URLSearchParams({ id: 'aa:bb:cc:dd:ee:10', ap: '78:8a:20:59:c6:99', t: '1742398732', url: 'http://example.com/', ssid: 'Guest' }), { j: cj });
   ok('UniFi /guest/s/SITE/ forwards to that router', r.status === 303 && r.loc.startsWith(`/r/${curRid}/?id=`)); r = await req(r.loc, { j: cj });

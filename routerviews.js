@@ -99,7 +99,7 @@ ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
 <script>document.querySelectorAll('.router-opt input').forEach(function(r){ r.addEventListener('change', function(){ document.querySelectorAll('.router-opt').forEach(function(l){ l.classList.toggle('on', l.contains(document.querySelector('.router-opt input:checked'))); }); }); });</script>`, { admin: true });
 }
 
-function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR, wizard }) {
+function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR, wizard, guide }) {
   const field = f => f.showIf ? field({ ...f, showIf: null }).replace('<label', `<label data-show-if="${esc(f.showIf[0])}=${esc(f.showIf[1])}"`) : fieldHtml(f);
   const fieldHtml = f => {
     const val = cfg[f.key] ?? f.default ?? '';
@@ -137,7 +137,7 @@ function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin,
       <form method="post" action="/admin/router/${r.id}/delete" onsubmit="return confirm('Remove ${esc(r.name)}? Customers coming through it will no longer be switched on.')"><button class="btn reject">Remove</button></form>
     </div>
   </section>
-  ${wizard ? wizardCard(r, wizard) : `<section class="card">
+  ${wizard ? wizardCard(r, wizard) : guide ? guideCard(r, guide) : `<section class="card">
     <h2>2. Set it up</h2>
     <div class="router-copy"><div><span>This router's sign-in page</span><code>${esc(ctx.portal)}</code></div><div><span>Allow before login (walled garden)</span><code>${esc(ctx.host)}</code></div></div>
     <ol class="router-steps">${d.setup(ctx).map(x => `<li>${x}</li>`).join('')}</ol>
@@ -197,6 +197,86 @@ function wizardCard(r, w) {
     })();</script>
   </section>`;
 }
+// ---------- Omada and UniFi: guided setup ----------
+// A value with a Copy button next to it
+const copyVal = (label, v) => `<div class="cp-row"><span>${esc(label)}</span><code>${esc(v)}</code><button type="button" class="btn cp-btn" data-copy="${esc(v)}">Copy</button></div>`;
+const setting = (label, v) => `<div class="cp-row"><span>${esc(label)}</span><b>${v}</b></div>`;
+const step = (n, title, body, done) => `<li class="gw-step" data-step="${n}"><div class="gw-head"><b>${title}</b>${done ? '<span class="badge active">Done</span>' : ''}</div>${body}</li>`;
+const STARLINK_NOTE = `<p class="gw-warn"><b>Starlink note:</b> Starlink doesn't let the internet reach devices at your site. A controller on your own premises (OC200, OC300, Cloud Key, or software on a PC) can't be reached by Blue Hub there. Use the cloud version of the controller, or a MikroTik router, which needs nothing like this.</p>`;
+function guideOmada(r, g) {
+  const c = g.ctx, sv = g.saved;
+  return [
+    step(1, 'Find your Omada controller', `<p>Sign in to your Omada controller in a web browser. Copy the whole address from the browser's address bar and paste it here. We'll fill in the controller address and ID for you.</p>
+      <div class="gw-paste"><input id="gw-addr" placeholder="https://…:8043/8d3e1b9c2f…/#dashboard" inputmode="url" autocomplete="off"><button type="button" class="btn primary" id="gw-fill">Fill in for me</button></div>
+      <p class="small gw-msg" id="gw-msg" role="status"></p>${STARLINK_NOTE}`, sv.controller_url && sv.controller_id),
+    step(2, 'Create a hotspot operator', `<p>In the controller go to <b>Hotspot Manager → Operators → Add</b> (top-right menu). Give it access to this site.</p>
+      ${copyVal('Username', 'bluehub')}
+      <p>Choose a password, or <button type="button" class="link" id="gw-pw">suggest one for me</button>. Type the same username and password into the form on this page and press <b>Save router</b>.</p>
+      <p class="gw-pwshow" id="gw-pwshow" hidden></p>`, sv.operator_user && sv.operator_pass),
+    step(3, 'Create the portal', `<p>Go to <b>Site Settings → Authentication → Portal → Create New Portal</b> and set:</p>
+      <div class="cp-list">${copyVal('Portal Name', 'Blue Hub')}${setting('SSID &amp; Network', 'your customer WiFi')}${setting('Authentication Type', 'External Portal Server')}${copyVal('Custom Portal Server', c.portal)}${setting('Landing Page', 'The Original URL')}</div>
+      <p>Press <b>Apply</b>.</p>`),
+    step(4, 'Let customers reach the sign-in page', `<p>In the same portal, open <b>Access Control → Pre-Authentication Access</b>, switch it on and add:</p>
+      <div class="cp-list">${setting('Type', 'URL')}${copyVal('URL', 'https://' + c.host)}</div>
+      <p class="small muted">This lets customers open the Blue Hub page and pay by MoMo before they're online.</p>`),
+    step(5, 'Test it', `<p>Press <b>Test connection</b> on this page. When the light turns green, connect a phone to the WiFi: the Blue Hub page opens. Enter a code to check it lets you online.</p>
+      <p class="small muted">Menu names can differ a little between Omada versions. If something doesn't match, look for the same words nearby.</p>`, g.status.state === 'ok'),
+  ].join('');
+}
+function guideUnifi(r, g) {
+  const c = g.ctx, sv = g.saved;
+  return [
+    step(1, 'Find your UniFi console', `<p>Open UniFi Network in a web browser. Copy the whole address from the address bar and paste it here. We'll fill in the address, type and site for you.</p>
+      <div class="gw-paste"><input id="gw-addr" placeholder="https://unifi.example.com/network/default/dashboard" inputmode="url" autocomplete="off"><button type="button" class="btn primary" id="gw-fill">Fill in for me</button></div>
+      <p class="small gw-msg" id="gw-msg" role="status"></p>${STARLINK_NOTE}`, sv.controller_url),
+    step(2, 'Create an API key', `<p>In UniFi go to <b>Settings → Control Plane → Integrations → Create API Key</b>. Name it:</p>${copyVal('Name', 'Blue Hub')}
+      <p>Copy the key it shows (it's only shown once), paste it into <b>API key</b> on this page, then press <b>Save router</b>.</p>`, sv.api_key || (sv.admin_user && sv.admin_pass)),
+    step(3, 'Turn on the guest portal', `<p>Go to <b>Settings → WiFi</b>, open your customer WiFi and turn on <b>Hotspot Portal</b> (or <b>Guest Hotspot</b>). Then in <b>Hotspot Manager → Settings</b> (or <b>Insights → Hotspot</b>) choose <b>External Portal Server</b>.</p>
+      ${c.ip ? `<div class="cp-list">${copyVal('Portal server IP', c.ip)}</div>`
+      : `<p class="gw-warn"><b>Not possible yet:</b> UniFi only accepts an IP address for the portal server, and Blue Hub's current hosting doesn't have a fixed one. This step works once Blue Hub runs on a server with a fixed IP. Until then, use a MikroTik or Omada router for this site.</p>`}`),
+    step(4, 'Let customers reach the sign-in page', `<p>In the hotspot settings under <b>Pre-Authorization Allowances</b>, add:</p><div class="cp-list">${copyVal('Address', c.host)}</div>`),
+    step(5, 'Test it', `<p>Press <b>Test connection</b> on this page. When the light turns green, connect a phone to the WiFi and try a code.</p>
+      <p class="small muted">Menu names differ between UniFi versions. If something doesn't match, look for the same words nearby.</p>`, g.status.state === 'ok'),
+  ].join('');
+}
+function guideCard(r, g) {
+  return `<section class="card wiz-card gw-card" id="setup">
+    <h2>2. Set it up, step by step</h2>
+    ${statusPill2(g.status)}
+    <ol class="wiz gw">${g.brand === 'omada' ? guideOmada(r, g) : guideUnifi(r, g)}</ol>
+    <script>(function(){
+      document.querySelectorAll('.cp-btn').forEach(function(b){ b.addEventListener('click', function(){ var v = b.getAttribute('data-copy'), done = function(){ b.textContent = 'Copied ✓'; setTimeout(function(){ b.textContent = 'Copy'; }, 2000); };
+        if (navigator.clipboard) navigator.clipboard.writeText(v).then(done, done); else done(); }); });
+      var form = document.querySelector('form[action="/admin/router/${r.id}"]');
+      function put(name, val){ var el = form && form.querySelector('[name="' + name + '"]'); if (!el || val == null) return false; el.value = val; el.classList.add('gw-filled'); return true; }
+      var fill = document.getElementById('gw-fill'), msg = document.getElementById('gw-msg');
+      if (fill) fill.addEventListener('click', function(){
+        var raw = document.getElementById('gw-addr').value.trim(), u;
+        try { u = new URL(/^https?:\\/\\//i.test(raw) ? raw : 'https://' + raw); } catch (e) { msg.textContent = "That doesn't look like a web address. Copy it from the browser's address bar."; msg.className = 'small gw-msg bad'; return; }
+        var parts = u.pathname.split('/').filter(Boolean), got = [];
+        ${g.brand === 'omada' ? `put('controller_url', u.origin); got.push('address');
+        var id = parts.find(function(p){ return /^[0-9a-f]{16,40}$/i.test(p); });
+        if (id) { put('controller_id', id); got.push('controller ID'); }`
+        : `put('controller_url', u.origin); got.push('address');
+        put('controller_type', u.port === '8443' ? 'legacy' : 'unifios'); got.push('type');
+        var i = parts.indexOf('site') >= 0 ? parts.indexOf('site') : parts.indexOf('network');
+        if (i >= 0 && parts[i + 1] && !/^(dashboard|devices|clients|settings)$/.test(parts[i + 1])) { put('site', parts[i + 1]); got.push('site'); }`}
+        msg.className = 'small gw-msg ok';
+        msg.textContent = 'Filled in: ' + got.join(', ') + '.' + (${g.brand === 'omada'} && got.indexOf('controller ID') < 0 ? ' No controller ID in that address: open the controller dashboard and copy the address again.' : '') + ' Now press Save router.';
+        var f = form.querySelector('.gw-filled'); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      var pw = document.getElementById('gw-pw');
+      if (pw) pw.addEventListener('click', function(){ var a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(14), out = ''; crypto.getRandomValues(b); for (var i = 0; i < b.length; i++) out += a[b[i] % a.length];
+        put('operator_user', 'bluehub'); put('operator_pass', out);
+        var s = document.getElementById('gw-pwshow'); s.hidden = false; s.innerHTML = 'Password: <code></code> <button type="button" class="btn cp-btn">Copy</button> (also filled into the form; press Save router)';
+        s.querySelector('code').textContent = out; var cb = s.querySelector('button'); cb.addEventListener('click', function(){ if (navigator.clipboard) navigator.clipboard.writeText(out); cb.textContent = 'Copied ✓'; }); });
+      var box = document.getElementById('sync-status');
+      setInterval(function(){ fetch('/admin/router/${r.id}/status.json', { credentials: 'same-origin' }).then(function(r){ return r.json(); }).then(function(s){
+        box.className = 'sync-status is-' + s.state; box.querySelector('b').textContent = s.label; box.querySelector('small').textContent = s.text; }).catch(function(){}); }, 15000);
+    })();</script>
+  </section>`;
+}
+const statusPill2 = st => `<div class="sync-status is-${st.state}" id="sync-status" role="status"><span class="sync-dot" aria-hidden="true"></span><div><b>${esc(st.label)}</b><small>${esc(st.text)}</small></div></div>`;
 // A code bought a moment ago hasn't reached the router yet: wait and try again by itself
 function waitSync({ code }) {
   return layout('Almost ready', `
