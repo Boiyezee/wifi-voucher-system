@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS email_log (
 `);
 
 // Columns added after launch: which currency and which way a client paid
+pdb.exec(`CREATE TABLE IF NOT EXISTS paypal_orders (order_id TEXT PRIMARY KEY, client_id INTEGER NOT NULL, plan TEXT NOT NULL, months INTEGER NOT NULL, days INTEGER NOT NULL,
+  amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'created', capture_id TEXT, created_at TEXT NOT NULL)`);
 for (const sql of ["ALTER TABLE clients ADD COLUMN terms_at TEXT", "ALTER TABLE clients ADD COLUMN terms_version TEXT", "ALTER TABLE renewals ADD COLUMN currency TEXT", "ALTER TABLE renewals ADD COLUMN method TEXT", "ALTER TABLE client_payments ADD COLUMN currency TEXT"]) { try { pdb.exec(sql); } catch {} }
 
 const DEFAULT_PLANS = [
@@ -141,6 +143,8 @@ const PAY_METHODS = [
   { id: 'orange', label: 'Orange Money', wallet: true, LRD: true, USD: true },
   { id: 'bank', label: 'Bank transfer', LRD: false, USD: true, hint: 'Bank name, account name, account number (and SWIFT code for payments from abroad)' },
   { id: 'abroad', label: 'Sent from abroad', LRD: false, USD: true, hint: 'e.g. Send with Remitly, Sendwave, WorldRemit or Taptap Send to our MTN MoMo 0555589512 (Blue Hub), or Western Union / MoneyGram to the name below' },
+  { id: 'card', label: 'Visa / Mastercard', link: true, LRD: false, USD: true, hint: 'e.g. Pay on our secure card page, then enter the receipt number below', linkHint: 'Secure payment link from your card provider (e.g. GTI Pay or your bank)' },
+  { id: 'paypal', label: 'PayPal', link: true, LRD: false, USD: true, hint: 'e.g. Send to our PayPal email, payments@example.com', linkHint: 'Your PayPal.me link (not needed once PayPal checkout is set up)' },
   { id: 'cash', label: 'Cash in person', LRD: true, USD: true, hint: 'Where and when clients can pay you in cash' },
 ];
 const USD = 'USD';
@@ -154,18 +158,21 @@ function payMethods() {
     const m = saved[d.id];
     if (!m && d.id === 'orange') return { ...d, on: !!s.orange_number, number: s.orange_number || '', name: s.orange_name || '', details: '' };
     if (!m) return { ...d, on: d.id === 'mtn' && !!s.momo_number, number: d.id === 'mtn' ? s.momo_number || '' : '', name: d.id === 'mtn' ? s.momo_name || '' : '', details: '' };
-    return { ...d, on: !!m.on, LRD: !!m.LRD, USD: !!m.USD, number: m.number || '', name: m.name || '', details: m.details || '' };
+    return { ...d, on: !!m.on, LRD: !!m.LRD, USD: !!m.USD, number: m.number || '', name: m.name || '', details: m.details || '', link: m.link || '' };
   });
 }
 function savePayMethods(b) {
   const out = PAY_METHODS.map(d => {
     const m = { id: d.id, on: b[`${d.id}_on`] === '1', LRD: b[`${d.id}_LRD`] === '1', USD: b[`${d.id}_USD`] === '1',
       number: String(b[`${d.id}_number`] || '').replace(/[^\d+]/g, '').slice(0, 15), name: String(b[`${d.id}_name`] || '').trim().slice(0, 40),
-      details: String(b[`${d.id}_details`] || '').trim().slice(0, 600) };
+      details: String(b[`${d.id}_details`] || '').trim().slice(0, 600), link: String(b[`${d.id}_link`] || '').trim().slice(0, 300) };
+    if (m.link && !/^https:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(m.link)) throw new Error(`The ${d.label} link must be a full secure address starting with https://`);
     if (!m.on) return m;
     if (!m.LRD && !m.USD) throw new Error(`Tick at least one currency for ${d.label}, or switch it off.`);
     if (d.wallet && !/^0\d{8,9}$/.test(m.number)) throw new Error(`Enter the ${d.label} number, like 0555589512.`);
-    if (!d.wallet && m.details.length < 5) throw new Error(`Write the details clients need for ${d.label}.`);
+    if (d.id === 'card' && !m.link) throw new Error('Paste the secure payment link from your card provider for Visa / Mastercard.');
+    if (d.id === 'paypal' && !m.link && m.details.length < 5 && !require('./paypal').ready()) throw new Error('Add your PayPal.me link or PayPal email, or set up PayPal checkout first.');
+    if (!d.wallet && !d.link && m.details.length < 5) throw new Error(`Write the details clients need for ${d.label}.`);
     return m;
   });
   if (!out.some(m => m.on)) throw new Error('Keep at least one way to pay switched on.');
@@ -340,6 +347,32 @@ function requestRenewal(clientId, { plan, months, txn, payer_phone, currency, me
     .run(clientId, p.id, period[0], period[1], amount, txn, payer_phone, nowIso(), cur, way.id);
   return Number(r.lastInsertRowid);
 }
+// ---------- PayPal checkout: paid and confirmed automatically ----------
+function paypalQuote(clientId, { plan, months }) {
+  const c = getById(clientId); if (!c) throw new Error('Client not found.');
+  if (pendingRenewal(clientId)) throw new Error('You already have a payment waiting for confirmation.');
+  const way = methodsFor(USD).find(m => m.id === 'paypal'); if (!way) throw new Error('PayPal is not available right now.');
+  const p = plans().find(x => x.id === plan) || planById(c.plan);
+  const period = RENEW_PERIODS.find(([m]) => m === parseInt(months, 10)); if (!period) throw new Error('Choose how many months to pay for.');
+  const amount = Math.round(priceIn(p, USD) * period[0] * 100) / 100;
+  if (!(amount > 0)) throw new Error('This plan has no USD price yet. Please pay another way or contact us.');
+  return { client: c, plan: p, months: period[0], days: period[1], amount };
+}
+function savePaypalOrder(orderId, q) {
+  pdb.prepare('INSERT OR REPLACE INTO paypal_orders (order_id, client_id, plan, months, days, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(orderId, q.client.id, q.plan.id, q.months, q.days, q.amount, nowIso());
+}
+// cap = result of paypal.capture(). Renews the site and returns the renewal, or throws.
+function finishPaypal(orderId, clientId, cap) {
+  const o = pdb.prepare('SELECT * FROM paypal_orders WHERE order_id = ? AND client_id = ?').get(String(orderId), clientId);
+  if (!o) throw new Error('We could not find that PayPal payment.');
+  if (o.status === 'captured') return { already: true };
+  if (cap.status !== 'COMPLETED') throw new Error(cap.status === 'PENDING' ? 'PayPal is still checking this payment. We will confirm it as soon as it clears.' : 'The PayPal payment was not completed.');
+  if (cap.currency !== USD || Math.abs(Number(cap.amount) - o.amount) > 0.001) throw new Error('The PayPal amount did not match. Please contact us.');
+  const r = pdb.prepare('INSERT INTO renewals (client_id, plan, months, days, amount, txn, payer_phone, created_at, currency, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(clientId, o.plan, o.months, o.days, o.amount, String(cap.captureId || orderId).toUpperCase(), String(cap.payer || 'PayPal').slice(0, 40), nowIso(), USD, 'paypal');
+  pdb.prepare("UPDATE paypal_orders SET status = 'captured', capture_id = ? WHERE order_id = ?").run(cap.captureId || null, o.order_id);
+  return decideRenewal(Number(r.lastInsertRowid), true, 'Paid with PayPal (confirmed automatically)');
+}
 const pendingRenewal = clientId => pdb.prepare("SELECT * FROM renewals WHERE client_id = ? AND status = 'pending' ORDER BY id DESC").get(clientId) || null;
 const renewalsFor = clientId => pdb.prepare('SELECT * FROM renewals WHERE client_id = ? ORDER BY id DESC LIMIT 20').all(clientId);
 const pendingRenewals = () => pdb.prepare("SELECT r.*, c.business, c.slug, c.phone, c.plan AS current_plan FROM renewals r JOIN clients c ON c.id = r.client_id WHERE r.status = 'pending' ORDER BY r.id").all();
@@ -406,6 +439,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { ownerSec, setOwnerSec, requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { paypalQuote, savePaypalOrder, finishPaypal, ownerSec, setOwnerSec, requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

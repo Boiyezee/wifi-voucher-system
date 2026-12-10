@@ -24,7 +24,14 @@ const pdb = () => new DatabaseSync(path.join(DIR, 'platform.db'));
 import http from 'node:http';
 const mails = [];
 let cblPage = '<table><tr><th>Date</th><th>Buying</th><th>Selling</th></tr><tr><td>Friday, November 27, 2026</td><td>L$162.9912/US$1.00</td><td>L$165.1176/US$1.00</td></tr><tr><td>Thursday, November 26, 2026</td><td>L$163.2046/US$1.00</td><td>L$165.3005/US$1.00</td></tr></table>';
-const mock = http.createServer((q, s) => { if (q.url.startsWith('/cbl')) { s.writeHead(cblPage ? 200 : 503, { 'content-type': 'text/html' }); return s.end(cblPage || 'down'); } let d = ''; q.on('data', c => d += c); q.on('end', () => { const body = JSON.parse(d || '{}'); mails.push({ key: q.headers['api-key'], body });
+let ppAmount = '0', ppCaptureStatus = 'COMPLETED'; const ppCalls = [];
+const mock = http.createServer((q, s) => { if (q.url.startsWith('/paypal')) { let d = ''; q.on('data', c => d += c); q.on('end', () => { ppCalls.push({ url: q.url, auth: q.headers.authorization, body: d });
+    const J = (code, o) => { s.writeHead(code, { 'content-type': 'application/json' }); s.end(JSON.stringify(o)); };
+    if (q.url.endsWith('/v1/oauth2/token')) return J(200, { access_token: 'TOK', expires_in: 3600 });
+    if (q.url.endsWith('/v2/checkout/orders')) { ppAmount = JSON.parse(d).purchase_units[0].amount.value; return J(201, { id: 'ORDER7', status: 'PAYER_ACTION_REQUIRED', links: [{ rel: 'payer-action', href: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER7' }] }); }
+    if (q.url.endsWith('/capture')) return J(201, { id: 'ORDER7', status: 'COMPLETED', payer: { email_address: 'ama@example.com' }, purchase_units: [{ payments: { captures: [{ id: 'CAP55', status: ppCaptureStatus, amount: { currency_code: 'USD', value: ppAmount } }] } }] });
+    J(404, { message: 'not found' }); }); return; }
+  if (q.url.startsWith('/cbl')) { s.writeHead(cblPage ? 200 : 503, { 'content-type': 'text/html' }); return s.end(cblPage || 'down'); } let d = ''; q.on('data', c => d += c); q.on('end', () => { const body = JSON.parse(d || '{}'); mails.push({ key: q.headers['api-key'], body });
   const failing = (body.to || []).some(t => String(t.email || t).startsWith('fail@')); s.writeHead(failing ? 400 : 201, { 'content-type': 'application/json' }); s.end(JSON.stringify(failing ? { message: 'invalid recipient' } : { messageId: 'x' })); }); }).listen(5590);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mailTo = (addr, subj) => mails.find(m => m.body.to.some(t => t.email === addr) && m.body.subject.includes(subj));
@@ -293,6 +300,25 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   await req('/owner/fx', { method: 'POST', body: { fx_mode: 'own' }, j: own });
   r = await req('/owner/plans', { j: own }); ok('own mode brings back typed USD prices', r.text.includes('name="standard_price_usd"') && r.text.includes('value="0"') && !(await req('/business')).text.includes('Central Bank of Liberia rate'));
   await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'mid', fx_round: 'cent' }, j: own });
+  // ---- Visa / Mastercard link + PayPal checkout ----
+  r = await req('/owner/paymethods', { method: 'POST', body: { ...pmBase, card_on: '1', card_USD: '1' }, j: own }); ok('card needs a payment link', flash(r).includes('secure payment link'));
+  r = await req('/owner/paymethods', { method: 'POST', body: { ...pmBase, card_on: '1', card_USD: '1', card_link: 'http://pay.example.com/x' }, j: own }); ok('card link must be https', flash(r).includes('https://'));
+  r = await req('/owner/paymethods', { method: 'POST', body: { ...pmBase, card_on: '1', card_USD: '1', card_link: 'https://pay.gti.example/bluehub', paypal_on: '1', paypal_USD: '1' }, j: own }); ok('card + PayPal saved', flash(r).includes('Ways to pay saved'), flash(r));
+  r = await req('/owner/plans', { j: own }); ok('owner sees PayPal checkout set up (test mode)', r.text.includes('PayPal checkout is set up') && r.text.includes('test mode'));
+  r = await req('/greenwave/admin/account', { j: ex }); ok('client sees card page link + PayPal button', r.text.includes('href="https://pay.gti.example/bluehub"') && r.text.includes('Open card payment page') && r.text.includes('formaction="/greenwave/admin/account/renew/paypal"'));
+  r = await req('/greenwave/admin/account/renew/paypal', { method: 'POST', body: { plan: 'standard', months: '3', currency: 'USD', method: 'paypal' }, j: ex });
+  ok('PayPal: sent to PayPal approve page', r.status === 303 && r.loc === 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER7', r.loc);
+  { const cr = ppCalls.find(c => c.url.endsWith('/v2/checkout/orders')); const body = JSON.parse(cr.body);
+    ok('PayPal order: USD amount for 3 months + return URL on client site', cr.auth === 'Bearer TOK' && body.purchase_units[0].amount.currency_code === 'USD' && Number(ppAmount) > 0 && body.payment_source.paypal.experience_context.return_url.endsWith('/greenwave/admin/account/renew/paypal/return'), cr.body); }
+  const exp0 = pdb().prepare("SELECT expires_at FROM clients WHERE slug = 'greenwave'").get().expires_at;
+  ppCaptureStatus = 'DECLINED'; r = await req('/greenwave/admin/account/renew/paypal/return?token=ORDER7', { j: ex }); ok('PayPal: declined capture not renewed', flash(r).includes('not completed'));
+  ppCaptureStatus = 'COMPLETED'; r = await req('/greenwave/admin/account/renew/paypal/return?token=ORDER7', { j: ex }); ok('PayPal: paid + renewed automatically', flash(r).includes('site is renewed'), flash(r));
+  { const rw = pdb().prepare("SELECT * FROM renewals WHERE txn = 'CAP55'").get(); const exp1 = pdb().prepare("SELECT expires_at FROM clients WHERE slug = 'greenwave'").get().expires_at;
+    ok('PayPal renewal approved with capture ID, 3 months, site extended', rw && rw.status === 'approved' && rw.method === 'paypal' && rw.months === 3 && rw.currency === 'USD' && new Date(exp1) > new Date(exp0), JSON.stringify(rw)); }
+  r = await req('/greenwave/admin/account/renew/paypal/return?token=ORDER7', { j: ex }); ok('PayPal: returning again does not double-renew', pdb().prepare("SELECT COUNT(*) AS n FROM renewals WHERE txn = 'CAP55'").get().n === 1);
+  r = await req('/greenwave/admin/account/renew/paypal/return?token=OTHER99', { j: ex }); ok('PayPal: unknown order refused', flash(r).includes('could not find'));
+  r = await req('/greenwave/admin/account/renew/paypal/cancel', { j: ex }); ok('PayPal: cancel shows message', flash(r).includes('Nothing was charged'));
+  r = await req('/owner/paymethods', { method: 'POST', body: pmBase, j: own }); ok('card + PayPal switched off again', flash(r).includes('Ways to pay saved'));
   ok('no banner when far from expiry', !(await req('/greenwave/admin', { j: ex })).text.includes('renew-banner'));
   await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10) }, j: own });
   r = await req('/greenwave/admin', { j: ex }); ok('banner 7 days before end', r.text.includes('renew-banner') && r.text.includes('days left') && r.text.includes('/greenwave/admin/account#renew'));

@@ -313,7 +313,10 @@ function payMethodsCard(methods, settings) {
     <div class="pm-body">${m.wallet
       ? `<div class="brand-row"><label>${esc(m.label)} number<input name="${m.id}_number" value="${esc(m.number)}" maxlength="12" inputmode="tel" placeholder="0555589512"></label>
          <label>Name on the account<input name="${m.id}_name" value="${esc(m.name)}" maxlength="40" placeholder="Blue Hub"></label></div>`
-      : `<label>What clients need to know<textarea name="${m.id}_details" rows="3" maxlength="600" placeholder="${esc(m.hint)}">${esc(m.details)}</textarea></label>`}</div>
+      : `${m.link ? `<label>${m.id === 'card' ? 'Card payment link' : 'PayPal.me link'}<input name="${m.id}_link" type="url" value="${esc(m.link || '')}" maxlength="300" placeholder="https://..."><small class="muted">${esc(m.linkHint)}</small></label>` : ''}
+         ${m.id === 'paypal' ? `<p class="small${require('./paypal').ready() ? '' : ' muted'}">${require('./paypal').ready() ? `✓ PayPal checkout is set up${require('./paypal').live() ? '' : ' in <b>test mode</b> (sandbox)'}: clients pay with PayPal or a card on PayPal, and their site renews by itself.` : 'PayPal checkout is not set up yet. Add PAYPAL_CLIENT_ID and PAYPAL_SECRET on the server to let clients pay and renew automatically.'}</p>` : ''}
+         ${m.id === 'card' ? '<p class="small muted">Clients open your card page, pay, then send you the receipt number to confirm here. Card numbers never touch Blue Hub.</p>' : ''}
+         <label>What clients need to know${m.link ? ' (optional)' : ''}<textarea name="${m.id}_details" rows="3" maxlength="600" placeholder="${esc(m.hint)}">${esc(m.details)}</textarea></label>`}</div>
   </fieldset>`).join('')}
   <button class="btn primary">Save ways to pay</button>
   </form>
@@ -508,7 +511,9 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
       <span class="pm-opt-box"><b>${esc(m.label)}</b><small>${takes(m).join(' or ')}</small>
       <span class="pm-how">${m.wallet
         ? `Send <b class="rn-total">${cash(cur0, plan.price)}</b> to <b>${esc(m.number)}</b>${m.name ? ` (${esc(m.name)})` : ''}. Choose your <b class="rn-cur">${esc(cur0)}</b> wallet when you pay.`
-        : `Pay <b class="rn-total">${cash(cur0, plan.price)}</b>.<span class="pm-details">${esc(m.details)}</span>`}</span></span></label>`;
+        : m.id === 'paypal' && pay.paypal
+          ? `Pay <b class="rn-total">${cash(cur0, plan.price)}</b> with PayPal or a card on PayPal. Your site renews as soon as it goes through.<button class="btn primary pp-btn" formaction="/admin/account/renew/paypal" formnovalidate>Pay with PayPal</button>`
+          : `Pay <b class="rn-total">${cash(cur0, plan.price)}</b>${m.link ? ` on our secure ${m.id === 'card' ? 'card' : 'PayPal'} page.<a class="btn pm-link" href="${esc(m.link)}" target="_blank" rel="noopener">${m.id === 'card' ? 'Open card payment page' : 'Open PayPal'} ↗</a>` : '.'}${m.details ? `<span class="pm-details">${esc(m.details)}</span>` : ''}`}</span></span></label>`;
   const priceOf = (p, cu) => cu === 'USD' && settings.currency !== 'USD' ? Number(p.price_usd) : Number(p.price);
   return `<section class="card renew-card" id="renew">
     <h2>Renew your plan</h2>
@@ -522,12 +527,12 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
       <p class="rn-sum">Total to pay: <b class="rn-total renew-total" id="rn-total">${cash(cur0, plan.price)}</b></p>
       ${curs.includes('USD') && rateNote(P().fx()) ? `<p class="small muted fx-note">${esc(rateNote(P().fx()))}.</p>` : ''}
       <fieldset class="pm-opts"><legend>How are you paying?</legend>${pay.methods.map(methodBox).join('')}</fieldset>
-      <p class="small muted">After you pay, enter the reference so we can find your payment.</p>
-      <div class="brand-row">
+      <p class="small muted rn-manual">After you pay, enter the reference so we can find your payment.</p>
+      <div class="brand-row rn-manual">
         <label><span id="rn-ref-l">Transaction ID or reference</span><input name="txn" required maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="e.g. 8457291034"></label>
         <label><span id="rn-from-l">Paid from (number or name)</span><input name="payer_phone" required maxlength="40" placeholder="0881234567" value="${esc(c.phone || '')}"></label>
       </div>
-      <button class="btn primary">I've paid, renew my site</button>
+      <button class="btn primary rn-manual">I've paid, renew my site</button>
       <p class="small muted legal-note">Payments follow our <a href="/terms#plans-and-payment" target="_blank" rel="noopener">Terms of Service</a>.</p>
     </form>
     ${hist}
@@ -540,7 +545,8 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
         if (!keep && first) first.checked = true;
         var w = f.querySelector('input[name=method]:checked'), wal = w && w.getAttribute('data-wallet') === '1';
         document.getElementById('rn-ref-l').textContent = wal ? 'Transaction ID from your message' : 'Reference or receipt number';
-        document.getElementById('rn-from-l').textContent = wal ? 'Number you paid from' : 'Name or number it came from'; }
+        document.getElementById('rn-from-l').textContent = wal ? 'Number you paid from' : 'Name or number it came from';
+        var pp = !!(w && w.closest('.pm-opt').querySelector('.pp-btn')); f.querySelectorAll('.rn-manual').forEach(function (el) { el.hidden = pp; el.querySelectorAll('input').forEach(function (i) { i.required = !pp; }); }); }
       f.addEventListener('change', upd); upd(); })();</script>
   </section>`;
 }

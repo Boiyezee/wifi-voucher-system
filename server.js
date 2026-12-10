@@ -865,7 +865,7 @@ const record = () => platform.get(tenant.slug());
 route('GET', '/admin/account', (req, res) => { const c = record();
   send(res, 200, OV.account({ c: { ...c, effective: platform.effectiveStatus(c) }, plan: platform.planById(c.plan), plans: platform.plans(), settings: platform.settings(),
     pending: platform.pendingRenewal(c.id), history: platform.renewalsFor(c.id), periods: platform.RENEW_PERIODS, flash: takeFlash(req, res),
-    pay: { currencies: platform.currencies(), methods: platform.payMethods().filter(m => m.on) } })); }, TONLY);
+    pay: { currencies: platform.currencies(), methods: platform.payMethods().filter(m => m.on), paypal: require('./paypal').ready() } })); }, TONLY);
 route('POST', '/admin/account/renew', async (req, res) => {
   const c = record(), b = await readBody(req);
   if (limited('renew:' + c.id, 8)) return redirect(res, '/admin/account#renew', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
@@ -876,6 +876,32 @@ route('POST', '/admin/account/renew', async (req, res) => {
   act(req, 'Sent renewal payment', `${r.months} month(s), ${r.currency} ${r.amount}, ${platform.methodLabel(r.method)} ${r.txn}`);
   redirect(res, '/admin/account#renew', flashCookie('ok', 'Payment details sent. Your site will be renewed as soon as we confirm the payment.'));
 }, TONLY);
+// PayPal checkout: off until PAYPAL_CLIENT_ID + PAYPAL_SECRET are set
+const PAYPAL = require('./paypal');
+route('POST', '/admin/account/renew/paypal', async (req, res) => {
+  const c = record(), b = await readBody(req);
+  if (!PAYPAL.ready()) return redirect(res, '/admin/account#renew', flashCookie('error', 'PayPal checkout is not set up yet. Please pay another way.'));
+  if (limited('paypal:' + c.id, 10)) return redirect(res, '/admin/account#renew', flashCookie('error', 'Too many attempts. Wait 10 minutes.'));
+  let q; try { q = platform.paypalQuote(c.id, b); } catch (e) { return redirect(res, '/admin/account#renew', flashCookie('error', e.message)); }
+  const back = origin(req) + tenant.base() + '/admin/account/renew/paypal/';
+  try {
+    const o = await PAYPAL.createOrder({ amount: q.amount, reference: `${c.slug}-${Date.now()}`, description: `Blue Hub ${q.plan.name}, ${q.months} month${q.months > 1 ? 's' : ''} (${c.slug})`, returnUrl: back + 'return', cancelUrl: back + 'cancel' });
+    platform.savePaypalOrder(o.id, q);
+    act(req, 'Started PayPal payment', `${q.months} month(s), USD ${q.amount}`);
+    redirect(res, o.approveUrl);
+  } catch (e) { failed('paypal:' + c.id); console.error('PayPal create:', e.message); redirect(res, '/admin/account#renew', flashCookie('error', "Couldn't open PayPal: " + e.message)); }
+}, TONLY);
+route('GET', '/admin/account/renew/paypal/return', async (req, res, { query }) => {
+  const c = record(), id = String(query.token || '');
+  if (!/^[A-Z0-9-]{5,40}$/i.test(id)) return redirect(res, '/admin/account#renew', flashCookie('error', 'That PayPal link is not valid.'));
+  try {
+    const cap = await PAYPAL.capture(id);
+    const r = platform.finishPaypal(id, c.id, cap);
+    if (!r.already) act(req, 'Paid with PayPal', `USD ${r.amount}, ${cap.captureId}`);
+    redirect(res, '/admin/account#renew', flashCookie('ok', 'Thank you! Your PayPal payment went through and your site is renewed.'));
+  } catch (e) { console.error('PayPal capture:', e.message); redirect(res, '/admin/account#renew', flashCookie('error', e.message)); }
+}, TONLY);
+route('GET', '/admin/account/renew/paypal/cancel', (req, res) => redirect(res, '/admin/account#renew', flashCookie('error', 'PayPal payment cancelled. Nothing was charged.')), TONLY);
 route('POST', '/admin/account/renew/cancel', (req, res) => {
   platform.cancelRenewal(record().id); act(req, 'Cancelled renewal payment');
   redirect(res, '/admin/account#renew', flashCookie('ok', 'Cancelled. You can send the payment details again.'));

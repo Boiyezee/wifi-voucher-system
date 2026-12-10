@@ -1653,3 +1653,7 @@ input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transit
   .rg-head ~ .tiles b{font-size:1.4rem}
 }
 .rg-more{margin:.8rem 0 0}.rg-more a{font-weight:600}
+/* card / PayPal links on the renew form */
+.pm-how .pm-link,.pm-how .pp-btn{display:flex;width:max-content;max-width:100%;margin-top:.6rem}
+.pm-how .pp-btn{background:#ffc439;border-color:#ffc439;color:#111}
+.renew-form .rn-manual[hidden]{display:none!important}
