@@ -277,6 +277,19 @@ r = await req('/admin', { j: adm }); ok('checklist gone after hide', !r.text.inc
   ok('approve from SMS fills txn + approves', wa.status === 'approved' && wa.txn_id === '778899001' && wa.voucher_id);
   r = await req('/admin/payments/sms', { method: 'POST', body: { sms: `You have received LRD ${wo.amount}.00 from 0886665544. Transaction ID: 778899001.` }, j: adm });
   ok('SMS: used transaction warned', r.text.includes('already used to approve')); }
+// sales reports
+r = await req('/admin/reports', { j: adm });
+ok('reports page', r.status === 200 && r.text.includes('Sales reports') && r.text.includes('Sales by day') && r.text.includes('Sales by plan') && r.text.includes('Busy hours') && r.text.includes('Who sold'));
+{ const soldNow = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(COALESCE(v.sale_price, p.price)),0) s FROM vouchers v JOIN plans p ON p.id = v.plan_id WHERE sold = 1 AND sold_at >= ?").get(new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10)).n;
+  ok('reports total matches sold vouchers', r.text.includes(`${soldNow} voucher${soldNow === 1 ? '' : 's'} sold`), soldNow); }
+ok('reports: quick sell shows as a seller', r.text.includes('Quick sell'));
+ok('reports: period switch', (await req('/admin/reports?p=7d', { j: adm })).text.includes('aria-current="page">Last 7 days') && (await req('/admin/reports?p=year', { j: adm })).text.includes('Sales by week'));
+ok('reports: bad period falls back', (await req('/admin/reports?p=zzz', { j: adm })).text.includes('aria-current="page">Last 30 days'));
+r = await fetch(B + '/admin/reports.xlsx?p=30d', { headers: { cookie: Object.entries(adm.c).map(([k, v]) => `${k}=${v}`).join('; ') } });
+{ const buf = Buffer.from(await r.arrayBuffer());
+  ok('Excel download', r.status === 200 && r.headers.get('content-type').includes('spreadsheetml') && /attachment; filename=".+-sales-30d-\d{4}-\d\d-\d\d\.xlsx"/.test(r.headers.get('content-disposition')) && buf.subarray(0, 2).toString() === 'PK' && buf.includes('xl/workbook.xml') && buf.includes('xl/worksheets/sheet6.xml')); }
+ok('reports need admin', (await req('/admin/reports', { j: jar() })).loc === '/admin/login' && (await req('/admin/reports.xlsx', { j: jar() })).loc === '/admin/login');
+ok('Reports in admin menu', (await req('/admin', { j: adm })).text.includes('href="/admin/reports"'));
 // phone tab bar
 r = await req('/admin/plans', { j: adm });
 ok('tab bar with Home/Sell/Payments/Vouchers/More', r.text.includes('class="tabbar"') && ['Home', 'Sell', 'Payments', 'Vouchers', 'More'].every(t => r.text.includes(`<span>${t}</span>`)));

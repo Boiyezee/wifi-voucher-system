@@ -12,6 +12,8 @@ const loadingPage = require('./loading');
 const brand = require('./brand');
 const P = require('./payviews');
 const SMS = require('./smsparse');
+const REPORTS = require('./reports');
+const REPV = require('./reportviews');
 const AV = require('./annviews');
 const BV = require('./brandviews');
 const tenant = require('./tenant');
@@ -464,6 +466,15 @@ route('POST', '/admin/payments/settings', async (req, res) => {
   db.setSettings(out); act(req, 'Changed mobile money settings', ['mtn', 'orange'].map(m => `${m}: ${out[m + '_enabled'] === '1' ? out[m + '_number'] : 'off'}`).join(', '));
   redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
 }, MM);
+// Sales reports and their Excel download
+route('GET', '/admin/reports', (req, res, { query }) => send(res, 200, REPV.reportsPage({ R: REPORTS.build(db.db, query.p, V.actorLabel), flash: takeFlash(req, res) })), A);
+route('GET', '/admin/reports.xlsx', (req, res, { query }) => {
+  const R = REPORTS.build(db.db, query.p, V.actorLabel), b = brand.get();
+  const buf = REPORTS.toXlsx(R, { business: b.name, currency: b.currency });
+  const name = `${(tenant.slug() || 'bluehub').replace(/[^a-z0-9-]/gi, '')}-sales-${R.period.key}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+  res.end(buf);
+}, A);
 // Paste the payment text message: we read it and find the payment it belongs to
 route('POST', '/admin/payments/sms', async (req, res) => {
   const b = await readBody(req), text = String(b.sms || '').slice(0, 2000);

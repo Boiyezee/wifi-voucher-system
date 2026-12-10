@@ -43,6 +43,7 @@ r = await req('/admin/payments/settings', { method: 'POST', body: { mtn_enabled:
 r = await req('/admin/payments', { j: cj }); ok('cashier sees payments, not settings', r.status === 200 && !r.text.includes('Mobile money settings'));
 r = await req('/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '4' }, j: cj }); ok('cashier generates vouchers', r.loc?.startsWith('/admin/batches/'));
 const cb = db.prepare("SELECT * FROM batches ORDER BY id DESC LIMIT 1").get(); ok('batch records the cashier', cb.created_by === 'cashier:joe');
+ok('cashier cannot open reports', (await req('/admin/reports', { j: cj })).status === 403 && (await req('/admin/reports.xlsx', { j: cj })).status === 403);
 r = await req('/admin', { j: cj }); ok('cashier dashboard has quick sell, no setup checklist', r.text.includes('qs-btn') && !r.text.includes('Get your hotspot ready'));
 r = await req('/admin/sell', { method: 'POST', body: { plan_id: '1' }, j: cj }); ok('cashier quick sells', /^\/admin\/sell\/\d+$/.test(r.loc || ''));
 ok('quick sale records the cashier', db.prepare("SELECT created_by FROM batches ORDER BY id DESC LIMIT 1").get().created_by === 'cashier:joe');

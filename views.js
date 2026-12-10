@@ -154,7 +154,7 @@ const SHARE_IMG = () => { try { return '/static/og-image.jpg?v=' + require('node
 // Every admin page, in menu order
 function adminLinks() {
   return isCashier() ? [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/batches', 'Batches']]
-    : [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])];
+    : [['/admin', 'Dashboard'], ['/admin/sell', 'Sell'], ['/admin/vouchers', 'Vouchers'], ['/admin/payments', 'Payments'], ['/admin/reports', 'Reports'], ['/admin/announcements', 'Announce'], ['/admin/batches', 'Batches'], ['/admin/plans', 'Plans'], ['/admin/team', 'Team'], ['/admin/router', 'Router'], ['/admin/branding', 'Branding'], ...(tenant.ctx().main ? [] : [['/admin/account', 'Account']])];
 }
 const TAB_ICONS = {
   Dashboard: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
@@ -163,7 +163,7 @@ const TAB_ICONS = {
   Vouchers: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
   More: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
 };
-const MORE_GROUPS = [['Selling', ['Batches', 'Announce']], ['Settings', ['Plans', 'Team', 'Router', 'Branding', 'Account']]];
+const MORE_GROUPS = [['Selling', ['Reports', 'Batches', 'Announce']], ['Settings', ['Plans', 'Team', 'Router', 'Branding', 'Account']]];
 // Phones: a bottom tab bar with the four everyday pages, and "More" for the rest
 function tabBar(title) {
   const links = adminLinks(), main = ['Dashboard', 'Sell', 'Payments', 'Vouchers'];
@@ -561,6 +561,7 @@ ${views.setupCard(setup)}
   <section class="card">
     <h2>Revenue, last 14 days</h2>
     <div class="bars">${stats.days.map(d => `<div class="bar" title="${dayLabel(d.day, true)}: ${money(d.revenue)}"><i style="height:${(d.revenue / max * 100).toFixed(1)}%"></i><span><small>${dayLabel(d.day).split(' ')[0]}</small>${dayLabel(d.day).split(' ')[1]}</span></div>`).join('')}</div>
+    <p class="small rg-more"><a href="/admin/reports">See full reports and download Excel →</a></p>
   </section>
   <section class="card">
     <h2>Print a batch</h2>
