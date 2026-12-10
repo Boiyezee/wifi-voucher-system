@@ -4,7 +4,9 @@ const { esc, layout, fmtDate } = V;
 const tenant = require('./tenant');
 
 const num = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
-const cash = (cur, n) => `${esc(cur)} ${num(n)}`;
+// money: whole amounts stay whole (LRD 3,000), anything with cents shows two places (USD 9.50)
+const amt = n => { const x = Number(n || 0); return x.toLocaleString('en-US', Number.isInteger(x) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const cash = (cur, n) => `${esc(cur)} ${amt(n)}`;
 // "LRD 4,500 · USD 16": every currency with money in it (or the first one if none)
 const cashAll = map => { const e = Object.entries(map || {}); const some = e.filter(([, v]) => v); return (some.length ? some : e.slice(0, 1)).map(([c, v]) => cash(c, v)).join(' · ') || '—'; };
 const P = () => require('./platform');
@@ -531,7 +533,7 @@ function renewCard({ c, plan, plans, settings, pending, history, periods, pay = 
     ${hist}
     <script>(function(){ var f = document.querySelector('.renew-form'), p = document.getElementById('rn-plan'), m = document.getElementById('rn-months'), main = ${JSON.stringify(settings.currency)};
       function cur(){ var r = f.querySelector('input[name=currency]:checked') || f.querySelector('input[name=currency]'); return r.value; }
-      function upd(){ var c = cur(), o = p.options[p.selectedIndex], n = Number(o.getAttribute(c === 'USD' && main !== 'USD' ? 'data-USD' : 'data-LRD')) * Number(m.value), txt = c + ' ' + n.toLocaleString('en-US');
+      function upd(){ var c = cur(), o = p.options[p.selectedIndex], n = Number(o.getAttribute(c === 'USD' && main !== 'USD' ? 'data-USD' : 'data-LRD')) * Number(m.value), txt = c + ' ' + n.toLocaleString('en-US', n % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
         f.querySelectorAll('.rn-total').forEach(function (t) { t.textContent = txt; }); f.querySelectorAll('.rn-cur').forEach(function (t) { t.textContent = c; });
         var first = null, keep = false;
         f.querySelectorAll('.pm-opt').forEach(function (l) { var ok = l.getAttribute('data-cur').split(' ').indexOf(c) >= 0, r = l.querySelector('input'); l.hidden = !ok; if (ok && !first) first = r; if (ok && r.checked) keep = true; if (!ok) r.checked = false; });

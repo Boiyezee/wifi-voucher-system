@@ -275,9 +275,10 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   // ---- USD prices from the Central Bank of Liberia rate ----
   r = await req('/owner/plans', { j: own }); ok('rate card shown, no rate yet', r.text.includes('US dollar prices') && r.text.includes('No rate from the Central Bank of Liberia yet'));
   r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('rate fetched from CBL', flash(r).includes('Rate updated: L$162.9912 buying, L$165.1176 selling'), flash(r));
+  const m2 = x => Number.isInteger(x) ? String(x) : x.toFixed(2);  // money shows 2 decimals when it has cents
   const mid = (162.9912 + 165.1176) / 2, usdStd = Math.ceil(3000 / (Math.round(mid * 1e4) / 1e4) * 2 - 1e-9) / 2;  // default: up to the next 50 cents
   r = await req('/owner/plans', { j: own }); ok('plans show USD from CBL rate', r.text.includes(`USD ${usdStd}`) && r.text.includes('L$164.05') && !r.text.includes('name="standard_price_usd"'), String(usdStd));
-  r = await req('/business'); ok('landing shows CBL rate note + computed USD', r.text.includes('Central Bank of Liberia rate: L$164.05 = US$1') && r.text.includes(`data-USD="USD ${usdStd}"`));
+  r = await req('/business'); ok('landing shows CBL rate note + computed USD', r.text.includes('Central Bank of Liberia rate: L$164.05 = US$1') && r.text.includes(`data-USD="USD ${m2(usdStd)}"`));
   r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', currency: 'USD', method: 'mtn', txn: 'MPFX0001', payer_phone: '0881234567' }, j: ex });
   const rf = pdb().prepare("SELECT * FROM renewals WHERE txn = 'MPFX0001'").get(); ok('USD renewal uses CBL price (even with own USD price 0)', rf && rf.amount === usdStd, JSON.stringify(rf));
   r = await req('/greenwave/admin/account', { j: ex }); ok('client sees the waiting USD amount', r.text.includes(`USD ${usdStd}`));
@@ -286,7 +287,7 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'buy', fx_round: 'whole' }, j: own });
   r = await req('/business'); ok('buying rate + round up to dollar', r.text.includes(`data-USD="USD ${Math.ceil(3000 / 162.9912)}"`) && r.text.includes(`data-USD="USD ${Math.ceil(1500 / 162.9912)}"`));
   await req('/owner/fx', { method: 'POST', body: { fx_mode: 'cbl', fx_which: 'sell', fx_round: 'half' }, j: own });
-  r = await req('/business'); ok('selling rate + round up to 50c', r.text.includes(`data-USD="USD ${Math.ceil(5000 / 165.1176 * 2) / 2}"`));
+  r = await req('/business'); ok('selling rate + round up to 50c', r.text.includes(`data-USD="USD ${m2(Math.ceil(5000 / 165.1176 * 2) / 2)}"`));
   cblPage = ''; r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('CBL down: error shown, last rate kept', flash(r).includes("Couldn't get the rate") && (await req('/business')).text.includes('L$165.12 = US$1'));
   cblPage = '<p>Page moved</p>'; r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('CBL page changed: rejected, last rate kept', flash(r).includes('Could not find the rate') && (await req('/owner/plans', { j: own })).text.includes('Last check failed'));
   await req('/owner/fx', { method: 'POST', body: { fx_mode: 'own' }, j: own });
