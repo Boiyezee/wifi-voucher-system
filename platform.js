@@ -92,8 +92,10 @@ const DEFAULT_SETTINGS = {
   // where clients send their monthly payment
   momo_number: process.env.BILLING_MOMO_NUMBER || '0555589512',
   momo_name: process.env.BILLING_MOMO_NAME || 'Blue Hub',
+  orange_number: process.env.BILLING_ORANGE_NUMBER || '0773023479',
+  orange_name: process.env.BILLING_ORANGE_NAME || 'Blue Hub',
   // USD prices: 'cbl' = worked out from the Central Bank of Liberia rate, 'own' = typed in by you
-  fx_mode: 'cbl', fx_which: 'mid', fx_round: 'cent',
+  fx_mode: 'cbl', fx_which: 'mid', fx_round: 'half',   // USD prices round up to the next 50 cents
   // email notifications
   notify_emails: process.env.OWNER_EMAIL || '',
   email_owner_signup: '1',
@@ -150,6 +152,7 @@ function payMethods() {
   try { saved = Object.fromEntries((JSON.parse(s.pay_methods || '[]')).map(m => [m.id, m])); } catch {}
   return PAY_METHODS.map(d => {
     const m = saved[d.id];
+    if (!m && d.id === 'orange') return { ...d, on: !!s.orange_number, number: s.orange_number || '', name: s.orange_name || '', details: '' };
     if (!m) return { ...d, on: d.id === 'mtn' && !!s.momo_number, number: d.id === 'mtn' ? s.momo_number || '' : '', name: d.id === 'mtn' ? s.momo_name || '' : '', details: '' };
     return { ...d, on: !!m.on, LRD: !!m.LRD, USD: !!m.USD, number: m.number || '', name: m.name || '', details: m.details || '' };
   });
@@ -197,7 +200,7 @@ function fx() {
   const s = settings(); let cbl = null; try { cbl = JSON.parse(s.fx_cbl || 'null'); } catch {}
   const which = ['buy', 'sell', 'mid'].includes(s.fx_which) ? s.fx_which : 'mid';
   const rate = cbl ? (which === 'mid' ? (cbl.buy + cbl.sell) / 2 : cbl[which]) : null;
-  return { mode: s.fx_mode === 'own' ? 'own' : 'cbl', which, round: ['cent', 'half', 'whole'].includes(s.fx_round) ? s.fx_round : 'cent',
+  return { mode: s.fx_mode === 'own' ? 'own' : 'cbl', which, round: ['cent', 'half', 'whole'].includes(s.fx_round) ? s.fx_round : 'half',
     rate: rate ? Math.round(rate * 10000) / 10000 : null, cbl, checked_at: s.fx_checked_at || null, error: s.fx_error || '' };
 }
 function usdFrom(lrd, f = fx()) {
@@ -219,7 +222,7 @@ const rateIsStale = () => { const t = Date.parse(fx().checked_at || 0); return !
 function saveFx(b) {
   setS('fx_mode', b.fx_mode === 'own' ? 'own' : 'cbl');
   setS('fx_which', ['buy', 'sell', 'mid'].includes(b.fx_which) ? b.fx_which : 'mid');
-  setS('fx_round', ['cent', 'half', 'whole'].includes(b.fx_round) ? b.fx_round : 'cent');
+  setS('fx_round', ['cent', 'half', 'whole'].includes(b.fx_round) ? b.fx_round : 'half');
 }
 function savePlans(body) {
   const out = plans().map(p => {

@@ -244,6 +244,8 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   ok('confirm twice refused', flash(await req(`/owner/renewals/${rn3.id}/approve`, { method: 'POST', j: own })).includes('already handled'));
   ok('used transaction ID refused', flash(await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', txn: 'MP84572910', payer_phone: '0881234567' }, j: ex })).includes('already been used'));
   // ---- paying in USD, other ways to pay ----
+  r = await req('/greenwave/admin/account', { j: ex }); ok('Orange Money on by default with Blue Hub number', r.text.includes('value="orange"') && r.text.includes('0773023479'));
+  ok('USD rounding defaults to 50 cents', pdb().prepare("SELECT value FROM psettings WHERE key = 'fx_round'").get() === undefined);
   r = await req('/owner/plans', { j: own }); ok('owner sees ways to pay + USD prices', r.text.includes('Ways clients can pay you') && r.text.includes('name="standard_price_usd"') && r.text.includes('name="bank_details"'));
   const pmBase = { mtn_on: '1', mtn_LRD: '1', mtn_USD: '1', mtn_number: '0555589512', mtn_name: 'Blue Hub' };
   r = await req('/owner/paymethods', { method: 'POST', body: { ...pmBase, bank_on: '1', bank_USD: '1', bank_details: '' }, j: own }); ok('bank needs details', flash(r).includes('details clients need for Bank transfer'));
@@ -273,7 +275,7 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   // ---- USD prices from the Central Bank of Liberia rate ----
   r = await req('/owner/plans', { j: own }); ok('rate card shown, no rate yet', r.text.includes('US dollar prices') && r.text.includes('No rate from the Central Bank of Liberia yet'));
   r = await req('/owner/fx/refresh', { method: 'POST', j: own }); ok('rate fetched from CBL', flash(r).includes('Rate updated: L$162.9912 buying, L$165.1176 selling'), flash(r));
-  const mid = (162.9912 + 165.1176) / 2, usdStd = Math.round(3000 / Math.round(mid * 1e4) * 1e4 * 100) / 100;
+  const mid = (162.9912 + 165.1176) / 2, usdStd = Math.ceil(3000 / (Math.round(mid * 1e4) / 1e4) * 2 - 1e-9) / 2;  // default: up to the next 50 cents
   r = await req('/owner/plans', { j: own }); ok('plans show USD from CBL rate', r.text.includes(`USD ${usdStd}`) && r.text.includes('L$164.05') && !r.text.includes('name="standard_price_usd"'), String(usdStd));
   r = await req('/business'); ok('landing shows CBL rate note + computed USD', r.text.includes('Central Bank of Liberia rate: L$164.05 = US$1') && r.text.includes(`data-USD="USD ${usdStd}"`));
   r = await req('/greenwave/admin/account/renew', { method: 'POST', body: { plan: 'standard', months: '1', currency: 'USD', method: 'mtn', txn: 'MPFX0001', payer_phone: '0881234567' }, j: ex });
