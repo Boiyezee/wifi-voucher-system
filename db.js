@@ -159,6 +159,7 @@ function init(conn, settingDefaults) {
   addColumn(conn, 'routers', 'sync_cursor', 'INTEGER NOT NULL DEFAULT 0');   // highest voucher id already sent to the router
   addColumn(conn, 'routers', 'sync_at', 'TEXT');
   addColumn(conn, 'routers', 'sync_info', 'TEXT');
+  addColumn(conn, 'vouchers', 'router_id', 'INTEGER');     // the router (and so the location) where the voucher was first used
   // Default settings, used when nothing has been saved yet. Admin changes override these.
   const ins = conn.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingDefaults)) ins.run(k, v);
@@ -317,7 +318,7 @@ const api = {
    */
   // dryRun: check the code would be accepted for this device, without starting it (used before handing
   // the customer to a router that will itself ask our RADIUS server, which then starts the clock)
-  redeem(code, { mac, ip, dryRun = false } = {}) {
+  redeem(code, { mac, ip, dryRun = false, routerId = null } = {}) {
     // Device identifiers come from the router redirect / request; keep only sane values
     mac = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(String(mac || '')) ? String(mac).toUpperCase().replace(/-/g, ':') : null;
     ip = /^[0-9A-Fa-f:.]{3,45}$/.test(String(ip || '')) ? String(ip) : null;
@@ -336,10 +337,10 @@ const api = {
       const expires = new Date(start.getTime() + v.duration_minutes * 60000);
       // Only the first of two simultaneous first-uses wins (WHERE first_used_at IS NULL)
       const r = db.prepare(`UPDATE vouchers SET first_used_at = ?, expires_at = ?, device_mac = ?, device_ip = ?,
-                  sold = 1, sold_at = COALESCE(sold_at, ?) WHERE id = ? AND first_used_at IS NULL AND revoked = 0`)
-        .run(start.toISOString(), expires.toISOString(), mac, ip, start.toISOString(), v.id);
+                  sold = 1, sold_at = COALESCE(sold_at, ?), router_id = ? WHERE id = ? AND first_used_at IS NULL AND revoked = 0`)
+        .run(start.toISOString(), expires.toISOString(), mac, ip, start.toISOString(), Number(routerId) || null, v.id);
       if (r.changes) return { ok: true, firstUse: true, voucher: api.getVoucher(code) };
-      return api.redeem(code, { mac, ip });            // someone else just started it: re-check as active
+      return api.redeem(code, { mac, ip, routerId });   // someone else just started it: re-check as active
     }
 
     // Active. After an admin "Reset device" nothing is bound: the next device takes it over.

@@ -362,6 +362,7 @@ function plansPage({ plans, settings, flash, pending, email = { status: { ready:
     ${settings.currency !== 'USD' ? (autoUsd
       ? `<tr><td>Price per month (USD)<small class="muted">from the CBL rate</small></td>${plans.map(p => `<td><b class="fx-usd">${cash('USD', p.price_usd)}</b></td>`).join('')}</tr>`
       : `<tr><td>Price per month (USD)<small class="muted">0 = can't pay in USD</small></td>${plans.map(p => `<td><input type="number" name="${p.id}_price_usd" min="0" step="0.01" value="${esc(p.price_usd ?? 0)}" aria-label="${esc(p.name)} price in USD" required></td>`).join('')}</tr>`) : ''}
+    <tr><td>Locations<small class="muted">places with routers · 0 = no limit</small></td>${plans.map(p => `<td><input type="number" name="${p.id}_locations" min="0" max="999" step="1" value="${esc(p.locations ?? 0)}" aria-label="${esc(p.name)} locations" required></td>`).join('')}</tr>
     ${Object.entries(tenant.FEATURES).map(([f, label]) => `<tr><td>${esc(label)}</td>${plans.map(p => `<td><label class="owner-check"><input type="checkbox" name="${p.id}_${f}" value="1"${p.features[f] ? ' checked' : ''}><span class="sr">${esc(p.name)}: ${esc(label)}</span></label></td>`).join('')}</tr>`).join('')}
   </tbody></table>
   <button class="btn primary">Save plans</button>
@@ -405,7 +406,7 @@ ${payMethodsCard(methods, settings)}
 
 // ---------- public sign-up ----------
 function featureList(p) {
-  return `<ul class="su-feats">${Object.entries(tenant.FEATURES).map(([f, l]) => `<li class="${p.features[f] ? 'yes' : 'no'}">${p.features[f] ? '✓' : '✕'} ${esc(l)}</li>`).join('')}</ul>`;
+  return `<ul class="su-feats"><li class="yes">✓ ${esc(P().locationsText(p.locations ?? 0))}</li>${Object.entries(tenant.FEATURES).map(([f, l]) => `<li class="${p.features[f] ? 'yes' : 'no'}">${p.features[f] ? '✓' : '✕'} ${esc(l)}</li>`).join('')}</ul>`;
 }
 const SLUG_SCRIPT = `<script>
 (function(){ var biz = document.getElementById('su-biz'), slug = document.getElementById('su-slug'), touched = !!slug.value;

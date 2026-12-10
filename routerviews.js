@@ -64,11 +64,13 @@ const eventsTable = events => `<section class="card table-card"><h2>Recent route
   <tbody>${events.map(e => `<tr><td class="small">${fmtDate(e.at)}</td><td>${esc(e.action)}</td><td class="small act-detail">${esc(e.detail || '')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet. Events appear when customers sign in through a router.</td></tr>'}</tbody>
 </table></section>`;
 
-function routersList({ routers, drivers, radius, radiusOn, events, flash, needRadius }) {
+function routersList({ routers, drivers, radius, radiusOn, events, flash, needRadius, locs }) {
   const dn = id => (drivers.find(d => d.id === id) || { name: id }).name.split(' (')[0];
   return layout('Router', `
 <div class="owner-head"><h1>Routers</h1><a class="btn primary" href="/admin/router/new">+ Add router</a></div>
 <p class="muted lead">Add each hotspot router or access point controller you use. Customers who connect through them go online automatically after entering or buying a code.</p>
+${(() => { const g = new Map(); for (const r of routers) { const n = String(r.location || '').trim(); if (!n) continue; const k = n.toLowerCase(); const e = g.get(k) || { name: n, n: 0 }; e.n++; g.set(k, e); }
+  if (!g.size) return ''; return `<p class="rc-locs"><b>Locations:</b> ${[...g.values()].map(e => `<span class="chip">📍 ${esc(e.name)} · ${e.n} router${e.n > 1 ? 's' : ''}</span>`).join(' ')}${locs && locs.limit ? ` <small class="muted">Your plan allows ${locs.limit === 1 ? '1 location' : 'up to ' + locs.limit}.</small>` : ''} <a class="small" href="/admin/reports">Sales by location →</a></p>`; })()}
 ${routers.length ? `<div class="router-list">${routers.map(r => `<article class="router-card${r.active ? '' : ' off'}">
   <div class="rc-head"><span class="rc-ico" aria-hidden="true">📶</span><div><b>${esc(r.name)}</b><small>${esc(dn(r.type))}${r.location ? ' · ' + esc(r.location) : ''}</small></div>${r.active ? '<span class="badge active">on</span>' : '<span class="badge expired">off</span>'}</div>
   <dl class="rc-meta"><div><dt>Last activity</dt><dd>${esc(ago(r.last_seen_at))}</dd></div><div><dt>NAS-Identifier</dt><dd><code>${esc(r.nas_id || '—')}</code></dd></div></dl>
@@ -80,7 +82,15 @@ ${radiusBox({ radius, radiusOn, need: needRadius })}
 ${eventsTable(events)}`, { admin: true, flash });
 }
 
-function routerNew({ drivers, values = {}, error }) {
+// Location box with the client's existing locations to pick from, and their plan's limit
+function locField(value, locs = { names: [], limit: 0 }, optional) {
+  const n = locs.names.length, full = locs.limit && n >= locs.limit;
+  const hint = locs.limit ? `Your plan: ${locs.limit === 1 ? '1 location' : 'up to ' + locs.limit + ' locations'}, ${n} in use.${full ? ' Pick one of yours, or upgrade to add another.' : ''}`
+    : 'Routers with the same location are grouped in your sales reports. Vouchers work at every location.';
+  return `<label>Location${optional ? ' (optional)' : ''}<input name="location" list="bh-locs" value="${esc(value || '')}" maxlength="80" placeholder="${n ? esc(locs.names[0]) : 'e.g. Broad Street shop'}" autocomplete="off"><small class="muted">${esc(hint)}</small></label>
+    <datalist id="bh-locs">${locs.names.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+}
+function routerNew({ drivers, values = {}, error, locs }) {
   return layout('Router', `
 <p><a href="/admin/router">← All routers</a></p>
 <h1>Add a router</h1>
@@ -88,7 +98,7 @@ ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
 <form method="post" action="/admin/router/new" class="card stack router-new">
   <div class="brand-row">
     <label>Name<input name="name" value="${esc(values.name || '')}" maxlength="60" required placeholder="e.g. Main shop router"></label>
-    <label>Location (optional)<input name="location" value="${esc(values.location || '')}" maxlength="80" placeholder="e.g. Broad Street, Monrovia"></label>
+    ${locField(values.location, locs, true)}
   </div>
   <fieldset class="router-pick-fs"><legend>Brand / type</legend>
     <div class="router-pick">${drivers.map(x => `<label class="router-opt${x.id === values.type ? ' on' : ''}"><input type="radio" name="type" value="${x.id}"${x.id === values.type ? ' checked' : ''} required>
@@ -99,7 +109,7 @@ ${error ? `<div class="flash error">${esc(error)}</div>` : ''}
 <script>document.querySelectorAll('.router-opt input').forEach(function(r){ r.addEventListener('change', function(){ document.querySelectorAll('.router-opt').forEach(function(l){ l.classList.toggle('on', l.contains(document.querySelector('.router-opt input:checked'))); }); }); });</script>`, { admin: true });
 }
 
-function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR, wizard, guide }) {
+function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin, needsR, wizard, guide, locs }) {
   const field = f => f.showIf ? field({ ...f, showIf: null }).replace('<label', `<label data-show-if="${esc(f.showIf[0])}=${esc(f.showIf[1])}"`) : fieldHtml(f);
   const fieldHtml = f => {
     const val = cfg[f.key] ?? f.default ?? '';
@@ -118,7 +128,7 @@ function routerEdit({ r, d, cfg, ctx, radius, radiusOn, events, flash, hasLogin,
     <form method="post" action="/admin/router/${r.id}" class="stack">
       <div class="brand-row">
         <label>Name<input name="name" value="${esc(r.name)}" maxlength="60" required></label>
-        <label>Location<input name="location" value="${esc(r.location || '')}" maxlength="80"></label>
+        ${locField(r.location, locs)}
       </div>
       ${d.fields.map(field).join('')}
       ${needsR ? `<label>NAS-Identifier (RADIUS)<input name="nas_id" value="${esc(r.nas_id || '')}" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}"><small class="muted">The name this router sends to the RADIUS server. Set the same on the router.</small></label>` : `<input type="hidden" name="nas_id" value="${esc(r.nas_id || '')}">`}

@@ -315,7 +315,7 @@ route('POST', '/redeem', async (req, res) => {
   if (result.kind === 'error') { routerLog(req, 'Router hand-off refused', `${rname}: ${result.message} · code ${check.voucher.code}`); return send(res, 400, RV.failed({ message: result.message, code: check.voucher.code })); }
   let voucher = check.voucher, firstUse = check.firstUse;
   if (!viaRadius) {                                     // start the voucher now
-    const r = db.redeem(body.code, { mac: rc.mac, ip: rc.ip || ip });
+    const r = db.redeem(body.code, { mac: rc.mac, ip: rc.ip || ip, routerId: row ? row.id : null });
     if (!r.ok) return send(res, 400, V.portal({ error: r.error, plans: db.listPlans(), params: body }));
     voucher = r.voucher; firstUse = r.firstUse;
   }
@@ -467,11 +467,11 @@ route('POST', '/admin/payments/settings', async (req, res) => {
   redirect(res, '/admin/payments', flashCookie('ok', 'Mobile money settings saved.'));
 }, MM);
 // Sales reports and their Excel download
-route('GET', '/admin/reports', (req, res, { query }) => send(res, 200, REPV.reportsPage({ R: REPORTS.build(db.db, query.p, V.actorLabel), flash: takeFlash(req, res) })), A);
+route('GET', '/admin/reports', (req, res, { query }) => send(res, 200, REPV.reportsPage({ R: REPORTS.build(db.db, query.p, V.actorLabel, Date.now(), query.loc), flash: takeFlash(req, res) })), A);
 route('GET', '/admin/reports.xlsx', (req, res, { query }) => {
-  const R = REPORTS.build(db.db, query.p, V.actorLabel), b = brand.get();
+  const R = REPORTS.build(db.db, query.p, V.actorLabel, Date.now(), query.loc), b = brand.get();
   const buf = REPORTS.toXlsx(R, { business: b.name, currency: b.currency });
-  const name = `${(tenant.slug() || 'bluehub').replace(/[^a-z0-9-]/gi, '')}-sales-${R.period.key}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const name = `${(tenant.slug() || 'bluehub').replace(/[^a-z0-9-]/gi, '')}-sales-${R.location ? R.location.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' : ''}${R.period.key}-${new Date().toISOString().slice(0, 10)}.xlsx`;
   res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
   res.end(buf);
 }, A);
@@ -723,7 +723,7 @@ route('POST', '/api/mikrotik/:token/sync', async (req, res, { params }) => {
   const online = mikrotik.parseReport(b.s);
   for (const s of online) {
     const v = db.getVoucher(s.code); if (!v) { kick.push({ code: s.code, mac: s.mac }); continue; }
-    const res1 = db.redeem(v.code, { mac: routers.normMac(s.mac) });
+    const res1 = db.redeem(v.code, { mac: routers.normMac(s.mac), routerId: r.id });
     if (!res1.ok) { kick.push({ code: v.code, mac: s.mac }); if (/expired|disabled/.test(res1.error)) remove.add(v.code); continue; }
     if (res1.firstUse) { started++; db.logActivity('router', 'Code started on router', `${r.name} · code ${v.code} · device ${routers.normMac(s.mac) || s.mac}`); }
     db.recordUsage(`mt${r.id}-${s.id}-${v.code}`, v.code, s.bytes);
@@ -761,17 +761,30 @@ const routerSetupCtx = (req, row) => { const radius = radiusInfo(req);
 const routerEvents = row => db.listActivity({ actor: 'router', limit: 200 }).filter(e => !row || String(e.detail || '').startsWith(row.name)).slice(0, 30);
 route('GET', '/admin/router', (req, res) => {
   migrateLegacyRouter(); const list = db.listRouters();
-  send(res, 200, RV.routersList({ routers: list, drivers: routers.list(), radius: radiusInfo(req), radiusOn: !!radiusRunning,
+  send(res, 200, RV.routersList({ routers: list, locs: locInfo(), drivers: routers.list(), radius: radiusInfo(req), radiusOn: !!radiusRunning,
     needRadius: list.some(r => r.active && routers.needsRadius(routers.get(r.type), routerCfg(r))), events: routerEvents(null), flash: takeFlash(req, res) }));
 }, A);
-route('GET', '/admin/router/new', (req, res) => send(res, 200, RV.routerNew({ drivers: routers.list() })), A);
+// Locations = the places a client's routers are in (the router's "Location" name). Vouchers work at all of them.
+// The client's Blue Hub plan says how many they may have (0 = no limit).
+const locInfo = (exceptId = null) => { const seen = new Map();
+  for (const r of db.listRouters()) { const n = String(r.location || '').trim(); if (n && r.id !== exceptId && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); }
+  return { names: [...seen.values()], limit: tenant.locLimit() }; };
+// "broad street" typed later is saved as the existing "Broad Street", so one place is never split in two
+const sameLocation = (loc, exceptId = null) => { const v = String(loc || '').trim().slice(0, 80); return locInfo(exceptId).names.find(n => n.toLowerCase() === v.toLowerCase()) || v; };
+function locationProblem(loc, exceptId = null) {
+  const key = String(loc || '').trim().toLowerCase(), L = locInfo(exceptId);
+  if (!key || !L.limit || L.names.some(n => n.toLowerCase() === key) || L.names.length < L.limit) return '';
+  return `Your plan allows ${L.limit === 1 ? '1 location' : L.limit + ' locations'} (${L.names.join(', ')}). Pick ${L.names.length === 1 ? 'that location' : 'one of those'} for this router, or upgrade your plan on the Account page to add another location.`;
+}
+route('GET', '/admin/router/new', (req, res) => send(res, 200, RV.routerNew({ drivers: routers.list(), locs: locInfo() })), A);
 route('POST', '/admin/router/new', async (req, res) => {
   const b = await readBody(req); const d = routers.get(b.type);
   const name = String(b.name || '').trim().slice(0, 60), location = String(b.location || '').trim().slice(0, 80);
-  if (!name) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, error: 'Give the router a name, e.g. "Main shop router".' }));
-  if (!d) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, error: 'Pick the router brand.' }));
+  if (!name) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, locs: locInfo(), error: 'Give the router a name, e.g. "Main shop router".' }));
+  if (!d) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, locs: locInfo(), error: 'Pick the router brand.' }));
+  { const why = locationProblem(location); if (why) return send(res, 400, RV.routerNew({ drivers: routers.list(), values: b, locs: locInfo(), error: why })); }
   const cfg = {}; for (const f of d.fields) if (f.default != null) cfg[f.key] = f.default;
-  const id = db.createRouter({ name, location, type: d.id, cfg: JSON.stringify(cfg) });
+  const id = db.createRouter({ name, location: sameLocation(location), type: d.id, cfg: JSON.stringify(cfg) });
   db.updateRouter(id, { nas_id: defaultNas(id) }); radiusSites.at = 0;
   act(req, 'Added router', `${name} (${d.name.split(' (')[0]})`);
   redirect(res, `/admin/router/${id}`, flashCookie('ok', `${name} added. Fill in its connection details and follow the steps.`));
@@ -815,7 +828,7 @@ route('GET', '/admin/router/:rid', (req, res, { params, query }) => {
   }
   const ctx = routerSetupCtx(req, r);
   const guide = GUIDED.includes(r.type) ? { brand: r.type, ctx, status: apiStatus(r), saved: Object.fromEntries(d.fields.map(f => [f.key, !!cfg[f.key]])) } : null;
-  send(res, 200, RV.routerEdit({ r, d, cfg, ctx, radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
+  send(res, 200, RV.routerEdit({ r, d, cfg, ctx, locs: locInfo(), radius: radiusInfo(req), radiusOn: !!radiusRunning, events: routerEvents(r),
     flash: takeFlash(req, res), hasLogin: !!d.loginHtml, needsR: routers.needsRadius(d, cfg), wizard, guide }));
 }, A);
 route('POST', '/admin/router/:rid', async (req, res, { params }) => {
@@ -834,7 +847,8 @@ route('POST', '/admin/router/:rid', async (req, res, { params }) => {
   const nas = String(b.nas_id || '').trim();
   if (nas && !/^[A-Za-z0-9._-]{3,40}$/.test(nas)) return back('error', 'NAS-Identifier: 3–40 letters, numbers, dots, dashes or underscores.');
   if (nas && db.listRouters().some(x => x.id !== r.id && (x.nas_id || '').toLowerCase() === nas.toLowerCase())) return back('error', 'Another router already uses that NAS-Identifier.');
-  db.updateRouter(r.id, { name, location: String(b.location || '').trim().slice(0, 80) || null, cfg: JSON.stringify(out), nas_id: nas || defaultNas(r.id), notes: String(b.notes || '').trim().slice(0, 500) || null });
+  { const why = locationProblem(b.location, r.id); if (why) return back('error', why); }
+  db.updateRouter(r.id, { name, location: sameLocation(b.location, r.id) || null, cfg: JSON.stringify(out), nas_id: nas || defaultNas(r.id), notes: String(b.notes || '').trim().slice(0, 500) || null });
   radiusSites.at = 0; act(req, 'Saved router settings', name);
   const missing = d.fields.filter(f => f.required && !out[f.key]).map(f => f.label);
   back(missing.length ? 'error' : 'ok', missing.length ? `Saved. Still needed: ${missing.join(', ')}.` : 'Router saved.');
@@ -1297,11 +1311,11 @@ function radiusSiteMap() {
 if (process.env.RADIUS_PORT) {
   radiusRunning = radiusServer.start({ port: Number(process.env.RADIUS_PORT),
     findSite: (nasId) => { const m = radiusSiteMap(); return m.get(String(nasId || '').toLowerCase()) || (m.size === 1 ? [...m.values()][0] : null); },
-    authorize: (code, mac, ip, commit) => {
+    authorize: (code, mac, ip, commit, site) => {
       const v0 = db.getVoucher(code);
       const left = v0 && v0.data_limit_mb ? v0.data_limit_mb * 1048576 - db.dataUsed(v0.code) : null;
       if (left !== null && left <= 0) return { ok: false, error: 'This voucher has used all its data.' };
-      const r = db.redeem(code, { mac: routers.normMac(mac), ip, dryRun: !commit });
+      const r = db.redeem(code, { mac: routers.normMac(mac), ip, dryRun: !commit, routerId: site && site.routerId });
       return r.ok ? { ok: true, seconds: routers.secondsLeft(r.voucher), password: r.voucher.code,
         down_kbps: r.voucher.down_kbps, up_kbps: r.voucher.up_kbps, data_left_bytes: left } : r;
     },

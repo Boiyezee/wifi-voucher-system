@@ -53,12 +53,14 @@ function reportsPage({ R, flash }) {
   const week = [1, 2, 3, 4, 5, 6, 0].map(i => R.weekdays[i]);
   const tile = (label, value, sub) => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const empty = !R.count && !R.connections;
+  const lq = R.location ? '&amp;loc=' + encodeURIComponent(R.location) : '';
   return layout('Reports', `
 <div class="rg-head">
-  <div><h1>Sales reports</h1><p class="muted rg-sub">${esc(R.period.label)}: ${fmtDay(R.buckets[0] ? R.buckets[0].key : '')} to ${fmtDay(new Date(R.period.to - 1).toISOString().slice(0, 10))}</p></div>
+  <div><h1>Sales reports${R.location ? ` · ${esc(R.location)}` : ''}</h1><p class="muted rg-sub">${esc(R.period.label)}: ${fmtDay(R.buckets[0] ? R.buckets[0].key : '')} to ${fmtDay(new Date(R.period.to - 1).toISOString().slice(0, 10))}</p></div>
   <div class="rg-tools">
-    <nav class="rg-periods" aria-label="Period">${R.period.options.map(o => `<a href="/admin/reports?p=${o.id}"${o.id === R.period.key ? ' aria-current="page"' : ''}>${esc(o.label)}</a>`).join('')}</nav>
-    <a class="btn primary" href="/admin/reports.xlsx?p=${R.period.key}" download>Download Excel</a>
+    <nav class="rg-periods" aria-label="Period">${R.period.options.map(o => `<a href="/admin/reports?p=${o.id}${lq}"${o.id === R.period.key ? ' aria-current="page"' : ''}>${esc(o.label)}</a>`).join('')}</nav>
+    ${R.locations.length > 1 ? `<nav class="rg-periods rg-locs" aria-label="Location"><a href="/admin/reports?p=${R.period.key}"${R.location ? '' : ' aria-current="page"'}>All locations</a>${R.locations.map(n => `<a href="/admin/reports?p=${R.period.key}&amp;loc=${encodeURIComponent(n)}"${R.location === n ? ' aria-current="page"' : ''}>📍 ${esc(n)}</a>`).join('')}</nav>` : ''}
+    <a class="btn primary" href="/admin/reports.xlsx?p=${R.period.key}${lq}" download>Download Excel</a>
   </div>
 </div>
 <div class="tiles">
@@ -86,6 +88,12 @@ ${empty ? `<section class="card rg-empty"><p><b>No sales in this period yet.</b>
     ${R.bySeller.length ? tableView(['Sold by', 'Vouchers sold', 'Sales'], R.bySeller.map(s => [s.name, s.count, money(s.revenue)])) : ''}
   </section>
 </div>
+${!R.location && R.locations.length ? `<section class="card rg-card">
+  <h2>Sales by location</h2>
+  <p class="muted small rg-note">Where customers first used their vouchers. Vouchers work at every location.${R.locations.length > 1 ? ' Pick a location at the top to see its own report.' : ''}</p>
+  ${R.byLocation.some(l => l.count) ? hbars(R.byLocation.filter(l => l.count || l.real).map(l => ({ label: (l.real ? '📍 ' : '') + l.name, value: l.revenue, valueText: money(l.revenue), tip: `${l.name}: ${l.count} sold · ${money(l.revenue)}` })), { title: 'Sales by location' }) : '<p class="muted small">No sales yet.</p>'}
+  ${tableView(['Location', 'Vouchers sold', 'Sales', 'Share'], R.byLocation.map(l => [l.name, l.count, money(l.revenue), (R.revenue ? Math.round(l.revenue / R.revenue * 100) : 0) + '%']))}
+</section>` : ''}
 <div class="rg-grid2">
   <section class="card rg-card">
     <h2>Busy hours</h2>

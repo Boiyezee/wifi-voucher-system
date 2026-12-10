@@ -31,13 +31,24 @@ function channel(r, actorLabel) {
   return { key: 'batch:' + (r.created_by || 'admin'), label: actorLabel(r.created_by) + ' · printed vouchers' };
 }
 
-function build(db, key, actorLabel, now = Date.now()) {
+// Where a voucher was first used (its router's location). Vouchers work at every location; this is where the customer came online.
+const locLabel = r => r.router_id ? (String(r.loc || '').trim() || 'No location set') : r.first_used_at ? 'Location not recorded' : 'Not used yet';
+const locKey = name => String(name || '').trim().toLowerCase();
+function build(db, key, actorLabel, now = Date.now(), loc = '') {
   const p = period(key, now);
-  const rows = db.prepare(`SELECT v.id, v.code, v.sold_at, v.first_used_at, v.batch_id, v.agent_id, v.revoked,
+  const locations = db.prepare("SELECT TRIM(location) AS name FROM routers WHERE TRIM(COALESCE(location, '')) != '' GROUP BY LOWER(TRIM(location)) ORDER BY LOWER(TRIM(location))").all().map(x => x.name);
+  const only = locations.find(n => locKey(n) === locKey(loc)) || '';
+  let rows = db.prepare(`SELECT v.id, v.code, v.sold_at, v.first_used_at, v.batch_id, v.agent_id, v.revoked, v.router_id, rt.location AS loc,
       COALESCE(v.sale_price, p.price) AS price, p.id AS plan_id, p.name AS plan, b.created_by, b.note, u.name AS agent_name
-    FROM vouchers v JOIN plans p ON p.id = v.plan_id LEFT JOIN batches b ON b.id = v.batch_id LEFT JOIN users u ON u.id = v.agent_id
+    FROM vouchers v JOIN plans p ON p.id = v.plan_id LEFT JOIN batches b ON b.id = v.batch_id LEFT JOIN users u ON u.id = v.agent_id LEFT JOIN routers rt ON rt.id = v.router_id
     WHERE v.sold = 1 AND v.sold_at >= ? AND v.sold_at < ? ORDER BY v.sold_at`).all(iso(p.from), iso(p.to));
-  const used = db.prepare('SELECT first_used_at FROM vouchers WHERE first_used_at >= ? AND first_used_at < ?').all(iso(p.from), iso(p.to));
+  let used = db.prepare('SELECT v.first_used_at, v.router_id, rt.location AS loc FROM vouchers v LEFT JOIN routers rt ON rt.id = v.router_id WHERE v.first_used_at >= ? AND v.first_used_at < ?').all(iso(p.from), iso(p.to));
+  for (const r of rows) r.location = locLabel(r);
+  const byLoc = new Map();
+  for (const r of rows) { const l = byLoc.get(r.location) || { name: r.location, count: 0, revenue: 0, real: !!r.router_id && !!String(r.loc || '').trim() }; l.count++; l.revenue += r.price; byLoc.set(r.location, l); }
+  for (const n of locations) if (![...byLoc.keys()].some(k => locKey(k) === locKey(n))) byLoc.set(n, { name: n, count: 0, revenue: 0, real: true });
+  const byLocation = [...byLoc.values()].sort((a, b) => (b.real - a.real) || (b.revenue - a.revenue) || a.name.localeCompare(b.name));
+  if (only) { rows = rows.filter(r => locKey(r.location) === locKey(only)); used = used.filter(u => u.router_id && locKey(u.loc) === locKey(only)); }
 
   const days = Math.round((p.to - p.from) / DAY);
   const byWeek = days > 45;
@@ -73,6 +84,7 @@ function build(db, key, actorLabel, now = Date.now()) {
     byPlan, bySeller: [...sellers.values()].sort((a, b) => b.revenue - a.revenue),
     hours, weekdays, connections: used.length, busiestHour: busiestHour.count ? busiestHour : null,
     topPlan: byPlan[0] || null,
+    locations, location: only, byLocation,
   };
 }
 
@@ -152,14 +164,17 @@ function toXlsx(R, { business, currency }) {
   const plan = [H(['Plan', 'Vouchers sold', `Sales (${currency})`, 'Share of sales']), ...R.byPlan.map(p => [p.name, p.count, M(p.revenue), { v: R.revenue ? Math.round(p.revenue / R.revenue * 1000) / 10 + '%' : '0%' }])];
   const seller = [H(['Sold by', 'Vouchers sold', `Sales (${currency})`]), ...R.bySeller.map(s => [s.name, s.count, M(s.revenue)])];
   const busy = [H(['Hour', 'Customers came online']), ...R.hours.map(h => [hourLabel(h.h), h.count]), [], H(['Day of the week', 'Customers came online', `Sales (${currency})`]), ...[1, 2, 3, 4, 5, 6, 0].map(i => R.weekdays[i]).map(w => [w.name, w.count, M(w.revenue)])];
-  const list = [H(['Sold at', 'Voucher code', 'Plan', `Price (${currency})`, 'Sold by', 'First used']), ...R.rows.map(r => [{ d: r.sold_at }, r.code, r.plan, M(r.price), r.seller, r.first_used_at ? { d: r.first_used_at } : ''])];
+  const list = [H(['Sold at', 'Voucher code', 'Plan', `Price (${currency})`, 'Sold by', 'First used', 'Location (first used)']), ...R.rows.map(r => [{ d: r.sold_at }, r.code, r.plan, M(r.price), r.seller, r.first_used_at ? { d: r.first_used_at } : '', r.location])];
+  const locs = [H(['Location (where vouchers were first used)', 'Vouchers sold', `Sales (${currency})`, 'Share of sales']), ...R.byLocation.map(l => [l.name, l.count, M(l.revenue), { v: R.revenue ? Math.round(l.revenue / R.revenue * 1000) / 10 + '%' : '0%' }])];
+  if (R.location) summary.splice(3, 0, ['Location', R.location]);
   return workbook([
     { name: 'Summary', rows: summary, widths: [26, 46] },
     { name: R.byWeek ? 'By week' : 'By day', rows: time, widths: [16, 15, 16] },
     { name: 'By plan', rows: plan, widths: [24, 15, 16, 15] },
     { name: 'By seller', rows: seller, widths: [36, 15, 16] },
+    ...(R.location ? [] : [{ name: 'By location', rows: locs, widths: [40, 15, 16, 15] }]),
     { name: 'Busy times', rows: busy, widths: [20, 22, 16] },
-    { name: 'All sales', rows: list, widths: [18, 16, 20, 14, 34, 18] },
+    { name: 'All sales', rows: list, widths: [18, 16, 20, 14, 34, 18, 26] },
   ]);
 }
 

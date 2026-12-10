@@ -42,6 +42,8 @@ const FEATURES = {
   agents: 'Resellers / agents',
 };
 const has = f => { const t = ctx(); return t.main || !!(t.features && t.features[f]); };
+// How many locations (places with routers) this site may have. 0 = no limit.
+const locLimit = () => { const t = ctx(); if (t.main || !t.features) return 0; const n = t.features.locations; return n === true || n == null ? 0 : Number(n) || 0; };
 
-module.exports = { ctx, run, MAIN, RESERVED, validSlug, prefixUrls, cookieName, cookiePath, FEATURES, has,
+module.exports = { ctx, run, MAIN, RESERVED, validSlug, prefixUrls, cookieName, cookiePath, FEATURES, has, locLimit,
   slug: () => ctx().slug, base: () => ctx().base };

@@ -82,9 +82,9 @@ pdb.exec(`CREATE TABLE IF NOT EXISTS paypal_orders (order_id TEXT PRIMARY KEY, c
 for (const sql of ["ALTER TABLE clients ADD COLUMN terms_at TEXT", "ALTER TABLE clients ADD COLUMN terms_version TEXT", "ALTER TABLE renewals ADD COLUMN currency TEXT", "ALTER TABLE renewals ADD COLUMN method TEXT", "ALTER TABLE client_payments ADD COLUMN currency TEXT"]) { try { pdb.exec(sql); } catch {} }
 
 const DEFAULT_PLANS = [
-  { id: 'basic', name: 'Basic', price: 1500, price_usd: 8, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
-  { id: 'standard', name: 'Standard', price: 3000, price_usd: 16, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false, staff: true, agents: false } },
-  { id: 'pro', name: 'Pro', price: 5000, price_usd: 27, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true, staff: true, agents: true } },
+  { id: 'basic', name: 'Basic', price: 1500, price_usd: 8, locations: 1, features: { custom_colours: true, custom_logo: false, mobile_money: false, announcements: false, staff: false, agents: false } },
+  { id: 'standard', name: 'Standard', price: 3000, price_usd: 16, locations: 3, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: false, staff: true, agents: false } },
+  { id: 'pro', name: 'Pro', price: 5000, price_usd: 27, locations: 0, features: { custom_colours: true, custom_logo: true, mobile_money: true, announcements: true, staff: true, agents: true } },
 ];
 const DEFAULT_SETTINGS = {
   currency: 'LRD',
@@ -195,7 +195,7 @@ function plans() {
   try { const p = JSON.parse(getS('plans') || 'null');
     // plans saved before a feature existed take that feature's default
     if (Array.isArray(p) && p.length) list = p.map(x => { const d = DEFAULT_PLANS.find(y => y.id === x.id) || DEFAULT_PLANS[2];
-      return { ...x, price_usd: x.price_usd ?? d.price_usd, features: { ...d.features, ...x.features } }; }); } catch {}
+      return { ...x, price_usd: x.price_usd ?? d.price_usd, locations: x.locations ?? d.locations, features: { ...d.features, ...x.features } }; }); } catch {}
   // On the CBL rate, every USD price follows the main price; until the first rate arrives, the saved USD prices stand in
   const f = fx(); if (f.mode === 'cbl' && f.rate) list = list.map(p => ({ ...p, price_usd_own: p.price_usd, price_usd: usdFrom(p.price, f) }));
   return list;
@@ -239,13 +239,16 @@ function savePlans(body) {
     let price_usd = p.price_usd_own ?? p.price_usd;   // on the CBL rate the typed USD price is kept for later
     if (body[`${p.id}_price_usd`] !== undefined) { price_usd = Number(body[`${p.id}_price_usd`]); if (!(price_usd >= 0 && price_usd < 1e7)) throw new Error(`Check the USD price for ${name}.`); }
     const features = {}; for (const f of Object.keys(tenant.FEATURES)) features[f] = body[`${p.id}_${f}`] === '1';
-    return { id: p.id, name, price, price_usd, features };
+    let locations = p.locations ?? 0;   // how many locations (router places) a client may have; 0 = no limit
+    if (body[`${p.id}_locations`] !== undefined) { locations = String(body[`${p.id}_locations`]).trim() === '' ? 0 : parseInt(body[`${p.id}_locations`], 10); if (!(locations >= 0 && locations <= 999)) throw new Error(`Check the number of locations for ${name} (0 = no limit).`); }
+    return { id: p.id, name, price, price_usd, locations, features };
   });
   setS('plans', JSON.stringify(out));
 }
 const planById = id => plans().find(p => p.id === id) || plans()[0];
 // The demo site always shows every feature
-const featuresFor = c => c.slug === 'demo' ? Object.fromEntries(Object.keys(require('./tenant').FEATURES).map(k => [k, true])) : planById(c.plan).features;
+const featuresFor = c => c.slug === 'demo' ? { ...Object.fromEntries(Object.keys(require('./tenant').FEATURES).map(k => [k, true])), locations: 0 } : { ...planById(c.plan).features, locations: planById(c.plan).locations ?? 0 };
+const locationsText = n => !n ? 'Unlimited locations' : n === 1 ? '1 location' : `Up to ${n} locations`;
 
 // ---------- clients ----------
 function effectiveStatus(c) {
@@ -439,6 +442,6 @@ const newMessageCount = () => pdb.prepare("SELECT COUNT(*) AS n FROM contact_mes
 const setMessageStatus = (id, status) => pdb.prepare('UPDATE contact_messages SET status = ? WHERE id = ?').run(status === 'done' ? 'done' : 'new', Number(id));
 const deleteMessage = id => pdb.prepare('DELETE FROM contact_messages WHERE id = ?').run(Number(id));
 
-module.exports = { paypalQuote, savePaypalOrder, finishPaypal, ownerSec, setOwnerSec, requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
+module.exports = { locationsText, paypalQuote, savePaypalOrder, finishPaypal, ownerSec, setOwnerSec, requestReset, resetRequests, resolveReset, noteBackup, backupDue, fx, usdFrom, refreshRate, rateIsStale, saveFx, PAY_METHODS, USD, currencies, priceIn, payMethods, savePayMethods, methodsFor, methodLabel, RENEW_PERIODS, requestRenewal, pendingRenewal, renewalsFor, pendingRenewals, pendingRenewalCount, cancelRenewal, decideRenewal, TOPICS, addMessage, messages, newMessageCount, setMessageStatus, deleteMessage, EMAIL_TOGGLES, saveEmailSettings, notifyList, logEmail, emailLog, pdb, hashPassword, checkPassword, settings, saveSettings, plans, savePlans, planById, featuresFor, effectiveStatus,
   get, getById, list, pendingCount, signup, approve, setStatus, recordPayment, payments, allPayments, income, setPlan, setExpiry,
   setPassword, setNotes, remove };

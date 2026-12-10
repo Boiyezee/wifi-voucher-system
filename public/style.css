@@ -1657,3 +1657,6 @@ input.gw-filled,select.gw-filled{box-shadow:0 0 0 3px #ffcc00 !important;transit
 .pm-how .pm-link,.pm-how .pp-btn{display:flex;width:max-content;max-width:100%;margin-top:.6rem}
 .pm-how .pp-btn{background:#ffc439;border-color:#ffc439;color:#111}
 .renew-form .rn-manual[hidden]{display:none!important}
+.rc-locs{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.2rem 0 1rem}
+.rc-locs .chip{display:inline-block;background:var(--bg);border:1px solid rgba(2,5,96,.12);border-radius:999px;padding:.2rem .7rem;font-size:.9rem}
+.rg-locs{margin-top:.4rem}

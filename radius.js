@@ -87,7 +87,7 @@ function start({ port, host = '0.0.0.0', findSite, authorize, onAccounting = () 
           : chap ? (checkChap(chap, req.get(T.CHAP_CHALLENGE) || req.authenticator, pw) || checkChap(chap, req.get(T.CHAP_CHALLENGE) || req.authenticator, pw.replace('-', ''))) : false;
       }
       if (r.ok && pwOk) {
-        const commit = await site.run(() => authorize(user, mac, ip, true));   // now start the clock / bind the device
+        const commit = await site.run(() => authorize(user, mac, ip, true, site));   // now start the clock / bind the device
         if (!commit.ok) { log('reject', { user, why: commit.error, nasId }, site); return reply(CODE.ACCESS_REJECT, [attr(T.REPLY_MESSAGE, commit.error)]); }
         log('accept', { user, mac, nasId, seconds: commit.seconds }, site);
         return reply(CODE.ACCESS_ACCEPT, [attr(T.SESSION_TIMEOUT, u32(commit.seconds)), attr(T.ACCT_INTERIM, u32(300)), attr(T.REPLY_MESSAGE, 'Welcome'), ...limitAttrs(commit)]);

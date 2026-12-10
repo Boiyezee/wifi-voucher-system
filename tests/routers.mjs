@@ -79,6 +79,7 @@ const oa = lastTo('/cid/api/v2/hotspot/extPortal/auth');
 ok('Omada: customer switched on via controller', r.text.includes("YOU'RE ONLINE") && oa && oa.body.clientMac === 'AA-BB-CC-DD-EE-01' && oa.body.apMac === '11-22-33-44-55-66' && oa.body.authType === 4);
 ok('Omada: expiry time in microseconds ~8h ahead', oa && Math.abs(oa.body.time / 1e6 - (Date.now() / 1000 + 8 * 3600)) < 120, String(oa && oa.body.time));
 ok('Omada: voucher started and locked to the device', vrow(c).first_used_at && vrow(c).device_mac === 'AA:BB:CC:DD:EE:01');
+ok('Omada: voucher remembers the router (location) it was first used on', vrow(c).router_id === curRid, String(vrow(c).router_id));
 omadaFail = true; c = next(); r = await portalThenRedeem({ ...OQ, clientMac: 'AA-BB-CC-DD-EE-02' }, c); omadaFail = false;
 ok('Omada refuses: customer told, voucher NOT used', r.status === 502 && r.text.includes('NOT CONNECTED') && !vrow(c).first_used_at);
 { const st = JSON.parse((await req(`/admin/router/${omadaRid}/status.json`, { j: adm })).text); ok('status turns red after a failed hand-off', st.state === 'down' && st.text.includes('client not found')); }

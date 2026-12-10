@@ -319,6 +319,37 @@ ok('expired: router API refused', (await req('/greenwave/api/vouchers/X', { head
   r = await req('/greenwave/admin/account/renew/paypal/return?token=OTHER99', { j: ex }); ok('PayPal: unknown order refused', flash(r).includes('could not find'));
   r = await req('/greenwave/admin/account/renew/paypal/cancel', { j: ex }); ok('PayPal: cancel shows message', flash(r).includes('Nothing was charged'));
   r = await req('/owner/paymethods', { method: 'POST', body: pmBase, j: own }); ok('card + PayPal switched off again', flash(r).includes('Ways to pay saved'));
+  // ---- several locations: plan limits + sales by location ----
+  r = await req('/owner/plans', { j: own }); ok('owner sets locations per plan (1 / 3 / unlimited)', r.text.includes('name="basic_locations"') && /name="basic_locations"[^>]*value="1"/.test(r.text) && /name="standard_locations"[^>]*value="3"/.test(r.text) && /name="pro_locations"[^>]*value="0"/.test(r.text));
+  r = await req('/business'); ok('landing lists locations per plan', r.text.includes('1 location') && r.text.includes('Up to 3 locations') && r.text.includes('Unlimited locations'));
+  await req(`/owner/clients/${cid}/plan`, { method: 'POST', body: { plan: 'basic' }, j: own });
+  const addR = (name, location) => req('/greenwave/admin/router/new', { method: 'POST', body: { name, location, type: 'mikrotik' }, j: ex });
+  r = await addR('Shop router', 'Broad Street'); ok('basic: first location added', r.status === 303, String(r.status));
+  r = await addR('Back room', ' broad street '); ok('basic: same location (any case) again is fine, saved with the first spelling', r.status === 303 && new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')).prepare("SELECT location FROM routers WHERE name = 'Back room'").get().location === 'Broad Street');
+  r = await addR('Hotel AP', 'Sinkor Hotel'); ok('basic: second location refused with upgrade hint', r.status === 400 && r.text.includes('Your plan allows 1 location') && r.text.includes('upgrade'));
+  r = await addR('No place', ''); ok('router without a location is always fine', r.status === 303);
+  r = await req('/greenwave/admin/router/new', { j: ex }); ok('add form suggests existing locations + shows limit', r.text.includes('<option value="Broad Street">') && r.text.includes('1 location, 1 in use'), r.status + ' ' + r.loc + ' ' + (r.text.match(/bh-locs[\s\S]{0,300}/) || [''])[0]);
+  await req(`/owner/clients/${cid}/plan`, { method: 'POST', body: { plan: 'standard' }, j: own });
+  r = await addR('Hotel AP', 'Sinkor Hotel'); ok('standard: 2nd location ok', r.status === 303);
+  r = await addR('Cafe AP', 'Paynesville Cafe'); ok('standard: 3rd location ok', r.status === 303);
+  r = await addR('Airport AP', 'Airport'); ok('standard: 4th location refused', r.status === 400 && r.text.includes('Your plan allows 3 locations'));
+  { const tdb = new DatabaseSync(path.join(DIR, 'tenants', 'greenwave.db')); const rid = n => tdb.prepare('SELECT id FROM routers WHERE name = ?').get(n).id;
+    const hotel = rid('Hotel AP');
+    r = await req(`/greenwave/admin/router/${rid('Back room')}`, { method: 'POST', body: { name: 'Back room', location: 'Airport' }, j: ex }); ok('moving a router to a 4th location refused', flash(r).includes('Your plan allows 3 locations'));
+    r = await req('/greenwave/admin/router', { j: ex }); ok('routers page lists locations', r.text.includes('📍 Broad Street · 2 routers') && r.text.includes('📍 Sinkor Hotel · 1 router') && r.text.includes('Sales by location'), (r.text.match(/rc-locs[\s\S]{0,300}/) || [r.status + ' ' + r.loc])[0]);
+    await req('/greenwave/admin/batches', { method: 'POST', body: { plan_id: '1', quantity: '3' }, j: ex });
+    const now = new Date().toISOString(), free = tdb.prepare('SELECT id FROM vouchers WHERE first_used_at IS NULL AND revoked = 0 ORDER BY id LIMIT 3').all().map(x => x.id);
+    const use = (id, router) => tdb.prepare('UPDATE vouchers SET sold = 1, sold_at = ?, first_used_at = ?, expires_at = ?, router_id = ? WHERE id = ?').run(now, now, now, router, id);
+    use(free[0], rid('Shop router')); use(free[1], rid('Back room')); use(free[2], hotel);
+    r = await req('/greenwave/admin/reports', { j: ex });
+    ok('report: sales by location + location picker', r.text.includes('Sales by location') && r.text.includes('📍 Broad Street') && r.text.includes('📍 Sinkor Hotel') && r.text.includes('📍 Paynesville Cafe') && r.text.includes('All locations'));
+    r = await req('/greenwave/admin/reports?p=30d&loc=sinkor%20hotel', { j: ex });
+    ok('report filtered to one location', r.text.includes('Sales reports · Sinkor Hotel') && r.text.includes('1 voucher sold') && !r.text.includes('<h2>Sales by location</h2>'), (r.text.match(/\d+ vouchers? sold/) || [])[0]);
+    r = await req('/greenwave/admin/reports.xlsx?p=30d&loc=Sinkor%20Hotel', { j: ex }); ok('Excel per location named after it', /greenwave-sales-sinkor-hotel-30d-/.test(r.h.get('content-disposition') || ''), r.h.get('content-disposition'));
+    r = await req('/greenwave/admin/reports.xlsx?p=30d', { j: ex }); ok('Excel for all locations', r.status === 200 && /greenwave-sales-30d-/.test(r.h.get('content-disposition') || ''));
+    for (const id of free) tdb.prepare('UPDATE vouchers SET sold = 0, sold_at = NULL, first_used_at = NULL, expires_at = NULL, router_id = NULL WHERE id = ?').run(id); }   // leave the totals checked later as they were
+  await req(`/owner/plans`, { method: 'POST', body: Object.fromEntries(['basic', 'standard', 'pro'].flatMap((id, i) => [[`${id}_name`, ['Basic', 'Standard', 'Pro'][i]], [`${id}_price`, String([1500, 3000, 5000][i])], [`${id}_locations`, ['2', '3', ''][i]]])), j: own });
+  ok('owner changes location limits (blank = no limit)', JSON.parse(pdb().prepare("SELECT value FROM psettings WHERE key = 'plans'").get().value).map(p => p.locations).join() === '2,3,0');
   ok('no banner when far from expiry', !(await req('/greenwave/admin', { j: ex })).text.includes('renew-banner'));
   await req(`/owner/clients/${cid}/expiry`, { method: 'POST', body: { date: new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10) }, j: own });
   r = await req('/greenwave/admin', { j: ex }); ok('banner 7 days before end', r.text.includes('renew-banner') && r.text.includes('days left') && r.text.includes('/greenwave/admin/account#renew'));

@@ -92,7 +92,12 @@ function seed() {
       db.prepare("UPDATE orders SET reject_reason = 'Payment not received' WHERE status = 'rejected'").run();
       // announcement, router, activity
       api.createAnnouncement({ message: 'Happy hour: 1-day passes at the counter from 5 to 7 pm!', level: 'banner', minutes: 0 });
-      api.createRouter({ name: 'Front counter', location: 'Main hall', type: 'mikrotik', cfg: '{}', nas_id: 'demo-1', notes: 'Sample router' });
+      // three branches; vouchers that were used are spread over them, more at the busiest one
+      const rts = [['Front counter', 'Seaside Café, Broad Street', 'demo-1', 5], ['Lobby access point', 'Sinkor Guesthouse', 'demo-2', 3], ['Market stall', 'Red Light Market', 'demo-3', 2]]
+        .map(([name, location, nas_id, w]) => ({ id: api.createRouter({ name, location, type: 'mikrotik', cfg: '{}', nas_id, notes: 'Sample router' }), w }));
+      const pick = () => { let x = Math.random() * 10; for (const r of rts) { if ((x -= r.w) < 0) return r.id; } return rts[0].id; };
+      const setR = db.prepare('UPDATE vouchers SET router_id = ? WHERE id = ?');
+      for (const v of db.prepare('SELECT id FROM vouchers WHERE first_used_at IS NOT NULL').all()) setR.run(pick(), v.id);
       const log = db.prepare('INSERT INTO activity (at, actor, action, detail) VALUES (?, ?, ?, ?)');
       [['admin', 'Generated vouchers', '60 × 1 Hour', 14], ['admin', 'Generated vouchers', '50 × 1 Day', 12], ['cashier:mary', 'Generated vouchers', '20 × 1 Week', 10],
        ['admin', 'Topped up reseller', 'Kpana Corner Shop, LRD 5,000', 8], ['agent:kpana', 'Bought vouchers', '10 × 1 Day', 5], ['admin', 'Approved MoMo order', '1 Hour, LRD 25', 1],
